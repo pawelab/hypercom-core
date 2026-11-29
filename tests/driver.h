@@ -1,0 +1,33 @@
+// driver.h: the scoring kernel for the test driver, from its own translation unit (score.h and screen.h are never in one)
+#ifndef HYPERCOM_DRIVER_H
+#define HYPERCOM_DRIVER_H
+
+#include <cstddef>
+#include <vector>
+#include "hypercom/grid_args.h"
+#include "hypercom/threads.h"
+
+// GridScore on the blocks or on Λ: sender and receiver resized to cells x grids and filled; throws as the core does
+void score_blocks(const hc::GridArgs &x, const double *blocks, size_t nblocks, int passes, int threads, std::vector<double> &sender,
+                  std::vector<double> &receiver, hc::InterruptFn check);
+void score_lambda(const hc::GridArgs &x, const char *bytes, size_t nbytes, const double *base, size_t nbase, const double *toff, size_t ntoff,
+                  const double *D, size_t nD, int p, int passes, int threads, std::vector<double> &sender, std::vector<double> &receiver,
+                  hc::InterruptFn check);
+
+// The woodbury factors of R (H's CSC slots, row sums, delta, Z column-major E x N, r) and the cells (0-based nodes, sample ids)
+struct InfluenceArgs {
+  const int *hp, *hi;
+  const double *hx;
+  size_t np, nnz, N, E;
+  const double *rs, *delta, *Z;
+  double r;
+  const int *cell, *sample;
+  size_t ncell;
+  int p;
+};
+
+// Delta from the row sums, the within-sample blocks and Λ's tiles (bytes, base, toff) from the factors, as R makes them
+void influence_check(const InfluenceArgs &x, int threads, std::vector<double> &delta, std::vector<double> &blocks, std::vector<char> &bytes,
+                     std::vector<double> &base, std::vector<double> &toff, hc::InterruptFn check);
+
+#endif

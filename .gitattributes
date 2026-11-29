@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.f64 binary
+*.i32 binary
+*.u8 binary
