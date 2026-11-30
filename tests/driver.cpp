@@ -316,6 +316,49 @@ void test_fixlog(){
 #endif
 }
 
+// keys.h's integer division (the GPU's) against this compiler's IEEE division: random normal doubles over all exponents (the fast
+// path where the quotient is normal), mantissas near powers of two, and the quotients of the edge exponents (the fallback signal)
+void test_div_bits(){
+  std::mt19937_64 rng(11);
+  size_t diff = 0, fast = 0;
+  for(int k = 0; k < 4000000; ++k){
+    const uint64_t r1 = rng(), r2 = rng();
+    uint64_t bx = (r1 & 0x800FFFFFFFFFFFFFULL) | (((r1 >> 12) % 2046 + 1) << 52);
+    uint64_t bf = (r2 & 0x800FFFFFFFFFFFFFULL) | (((k & 1) ? (r2 >> 12) % 2046 + 1 : 1023 + (r2 >> 20) % 64 - 32) << 52);
+    if(k % 7 == 0) bx = (bx & ~0xFFFFFFFFFFFFFULL) | ((r1 >> 40) & 0xFF);
+    if(k % 11 == 0) bf = (bf & ~0xFFFFFFFFFFFFFULL) | (0xFFFFFFFFFFFFFULL - ((r2 >> 40) & 0xFF));
+    double x, f, q;
+    std::memcpy(&x, &bx, sizeof x);
+    std::memcpy(&f, &bf, sizeof f);
+    q = x / f;
+    uint64_t want, got;
+    std::memcpy(&want, &q, sizeof q);
+    if(hc::div_bits(bx, bf, &got)){
+      ++fast;
+      if(got != want) ++diff;
+    } else if(hc::normal_bits(want)){
+      ++diff;
+    }
+  }
+  expect(diff == 0 && fast > 1000000, "div_bits vs IEEE division: " + std::to_string(diff) + " differ of " + std::to_string(fast));
+}
+
+// keys.h's fixlog52_bits (the GPU's) against f2::fixlog52 on every exponent (subnormals too) and random mantissas
+void test_fixlog_bits(){
+  std::mt19937_64 rng(7);
+  size_t diff = 0;
+  for(uint64_t e = 0; e < 0x7FF; ++e){
+    for(int k = 0; k < 500; ++k){
+      const uint64_t u = (e << 52) | (rng() >> 12);
+      double x;
+      std::memcpy(&x, &u, sizeof x);
+      if(!(x > 0)) continue;
+      if(hc::fixlog52_bits(u) != f2::fixlog52(x)) ++diff;
+    }
+  }
+  expect(diff == 0, "fixlog52_bits vs f2::fixlog52: " + std::to_string(diff) + " differ");
+}
+
 std::vector<int> parse_threads(const char *s){
   std::vector<int> t;
   std::stringstream ss(s);
@@ -333,6 +376,8 @@ int main(int argc, char **argv){
   }
   const std::vector<int> threads = argc > 2 ? parse_threads(argv[2]) : std::vector<int>{1, 2, 4};
   test_fixlog();
+  test_div_bits();
+  test_fixlog_bits();
   for(const char *name : {"synth", "bundled", "big"}){
     Case c;
     if(!load(argv[1], name, c)){

@@ -29,7 +29,7 @@ case $variant in
     ;;
   msvc)
     vcvars="C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Auxiliary\\Build\\vcvars64.bat"
-    printf '@call "%s" >nul\r\ncl /nologo /O2 /std:c++17 /EHsc /W3 /Iinclude /Itests %s /Fe:%s /Fo:%s\\ \r\n' "$vcvars" \
+    printf '@set VSCMD_SKIP_SENDTELEMETRY=1\r\n@call "%s" >nul\r\ncl /nologo /O2 /std:c++17 /EHsc /W3 /Iinclude /Itests %s /Fe:%s /Fo:%s\\ \r\n' "$vcvars" \
       "tests\\driver.cpp tests\\driver_score.cpp tests\\driver_influence.cpp" "build\\msvc\\driver.exe" "build\\msvc" > "$out/build.bat"
     cmd.exe //c "build\\msvc\\build.bat"
     ;;

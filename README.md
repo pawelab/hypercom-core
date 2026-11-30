@@ -9,16 +9,21 @@ The C++ kernels shared by the HyperCom R package ([pawelab/HyperCom](https://git
 | screening bounds for p-values | `screen.h`, `screen_ids.h` |
 | woodbury influence matrix (no LAPACK), blocks, memory mode's Λ tiles | `influence.h` |
 | log-domain integer keys | `f2.h` |
+| key, bucket, division and log arithmetic for host and device | `keys.h` |
+| GPU kernels (CUDA, Python port only) | `gpu/grid.cuh`, `gpu/rank.cuh` |
 | worker threads, interrupts, errors | `threads.h` |
 | OS: thread priority, physical memory | `platform.h`, `platform_impl.h` |
 | portability (GCC, clang, MSVC) | `compat.h` |
 
-CPU only, header-only, C++14, no R or Python headers. No CUDA: the Python port's GPU kernels stay in the port.
+Header-only, C++14, no R or Python headers. The `*.h` headers are CPU code; `keys.h` is also compiled for the device. The
+`gpu/*.cuh` kernels go to the Python port only (`tools/vendor.py --gpu`), which compiles them at run time with CuPy NVRTC, so
+wheels and the R package build without CUDA.
 
 ## Use in a package
 
-- Copy the headers with `python tools/vendor.py <dir>` (R: `HyperCom/src/core`, Python: `HyperCom-py/csrc/core`). It writes
-  `CORE_REF` (core commit + MD5 per header); both packages test their copy against it.
+- Copy the headers with `python tools/vendor.py <dir>` (R: `HyperCom/src/core`, Python: `HyperCom-py/csrc/core`; GPU files:
+  `python tools/vendor.py --gpu HyperCom-py/src/hypercom/cuda`). It writes `CORE_REF` (core commit + MD5 per header); both packages
+  test their copy against it.
 - Change a header here first, then vendor it again. Never edit a vendored copy.
 - `score.h`, `screen.h` and `influence.h` each go in their own translation unit; `platform_impl.h` in one without R's headers.
 - The host allocates results, passes column-major arrays and an interrupt check (`hc::InterruptFn`), and turns the core's

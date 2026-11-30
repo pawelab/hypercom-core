@@ -1,9 +1,11 @@
 """Copy the core's headers into a package and record where they came from
 
     python tools/vendor.py <dest_dir>            copy include/hypercom/*.h to dest_dir, write dest_dir/CORE_REF
-    python tools/vendor.py --check <dest_dir>    exit 1 unless dest_dir's headers match its CORE_REF
+    python tools/vendor.py --gpu <dest_dir>      copy the GPU kernels (gpu/*.cuh) and keys.h to dest_dir/hypercom/, write
+                                                 dest_dir/CORE_REF (Python only: the port's package data, compiled by NVRTC)
+    python tools/vendor.py --check [--gpu] <dest_dir>    exit 1 unless dest_dir's files match its CORE_REF
 
-R: dest_dir = HyperCom/src/core; Python: HyperCom-py/csrc/core. CORE_REF holds the core commit (with "+dirty" when the core has
+R: dest_dir = HyperCom/src/core; Python: HyperCom-py/csrc/core, and --gpu HyperCom-py/src/hypercom/cuda. CORE_REF holds the core commit (with "+dirty" when the core has
 uncommitted changes, "none" before its first commit) and the MD5 of each header (R checks them with tools::md5sum; a guard against
 edits in the copy, not a security check). A changed header in a package is changed in the core first, then vendored again.
 """
@@ -27,7 +29,7 @@ def core_commit():
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     except subprocess.CalledProcessError:
         return "none"
-    dirty = subprocess.run(["git", "status", "--porcelain", "--", "include"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "--", "include"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     return head + ("+dirty" if dirty else "")
 
 
@@ -43,12 +45,29 @@ def read_ref(dest):
     return commit, files
 
 
-def vendor(dest):
+def gpu_files():
+    """The GPU set: keys.h and gpu/*.cuh, as paths relative to include/"""
+    return [pathlib.Path("hypercom") / "keys.h"] + sorted(pathlib.Path("hypercom") / "gpu" / p.name for p in (SOURCE / "gpu").glob("*.cuh"))
+
+
+def vendor(dest, gpu=False):
     dest.mkdir(parents=True, exist_ok=True)
+    lines = ["commit " + core_commit()]
+    if gpu:
+        for old in list(dest.glob("hypercom/*.h")) + list(dest.glob("hypercom/gpu/*.cuh")):
+            old.unlink()
+        files = gpu_files()
+        for rel in files:
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(SOURCE.parent / rel, dest / rel)
+            lines.append(rel.as_posix() + " " + md5_file(dest / rel))
+        with open(dest / "CORE_REF", "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(lines) + "\n")
+        print("vendored", len(files), "GPU files into", dest, "at", lines[0])
+        return
     for old in dest.glob("*.h"):
         old.unlink()
     headers = sorted(SOURCE.glob("*.h"))
-    lines = ["commit " + core_commit()]
     for h in headers:
         shutil.copyfile(h, dest / h.name)
         lines.append(h.name + " " + md5_file(h))
@@ -57,9 +76,12 @@ def vendor(dest):
     print("vendored", len(headers), "headers into", dest, "at", lines[0])
 
 
-def check(dest):
+def check(dest, gpu=False):
     commit, files = read_ref(dest)
-    present = {h.name for h in dest.glob("*.h")}
+    if gpu:
+        present = {p.relative_to(dest).as_posix() for p in list(dest.glob("hypercom/*.h")) + list(dest.glob("hypercom/gpu/*.cuh"))}
+    else:
+        present = {h.name for h in dest.glob("*.h")}
     bad = sorted(name for name, md5 in files.items() if name not in present or md5_file(dest / name) != md5)
     extra = sorted(present - set(files))
     if bad or extra:
@@ -72,12 +94,13 @@ def check(dest):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--gpu", action="store_true")
     parser.add_argument("dest")
     args = parser.parse_args()
     dest = pathlib.Path(args.dest)
     if args.check:
-        sys.exit(check(dest))
-    vendor(dest)
+        sys.exit(check(dest, args.gpu))
+    vendor(dest, args.gpu)
 
 
 if __name__ == "__main__":
