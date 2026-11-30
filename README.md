@@ -34,3 +34,9 @@ bash tests/wsl_check.sh                             # inside WSL: g++ / clang, A
 
 The driver checks every output against R bit for bit at several thread counts and passes, the error texts and the interrupt.
 `knobs` lowers test-only limits so small grids take the paths of huge ones; `halves` checks the 64-bit arithmetic MSVC uses.
+
+## Compilers and speed
+
+On Windows, MSVC's code for the grid kernel is ~7% slower than GCC's (R's build) and clang-cl's (20k cells, 2026-11-29), so the
+Python wheels for Windows are built with clang-cl. `tests/bench_batch.cpp` times one saved kernel batch outside R and Python, to
+compare compilers: `bench_batch <dir> <threads> <reps>` (dir: `dims.txt` and raw arrays, see the file).
