@@ -1,6 +1,6 @@
-// grid_common.h: what the grid kernels (score_grids.cpp, screen_grids.cpp) and the blocks made for them (influence.cpp) share: the
-// within-sample blocks of the cell x cell grids, the grid entries Q and their order-preserving keys, the SSE control word the worker
-// threads take over, and the checks of the arguments (they throw std::invalid_argument; the host turns it into its own error)
+// grid_common.h: what the grid kernels (score.h, screen.h) and the blocks made for them (influence.h) share: the within-sample blocks
+// of the cell x cell grids, the grid entries Q and their order-preserving keys, the SSE control word the worker threads take over,
+// and the checks of the arguments (they throw std::invalid_argument; the host turns it into its own error). Internals: hc::detail.
 #ifndef HYPERCOM_GRID_COMMON_H
 #define HYPERCOM_GRID_COMMON_H
 
@@ -20,6 +20,9 @@
 #include "f2.h"
 #include "keys.h"
 
+namespace hc {
+namespace detail {
+
 // A row's rank sum adds at most (cells of its sample) ranks below K (all within-sample entries): it fits uint64 while their product
 // stays below this, 2^63 less a margin
 const double RANK_SUM_MAX = 9.2e18;
@@ -27,10 +30,8 @@ const uint16_t SKIP = 0xFFFF;           // bucket id of a skipped entry (the dia
 const size_t IDS_MAX = 65533;           // at most this many buckets, so the ids 0..nb + 1 (with the two catch-alls) stay below SKIP
 const size_t SAMPLE_STEP = 61;          // bucket bounds from every 61st entry of a block (or a sparser step for big grids)
 const uint64_t SIGN = (uint64_t) 1 << 63;  // memory mode: flips a key's int64 to an order-preserving uint64
-// The bits of +Inf shifted left by one: the shifted bits of NaN lie above, those of 0 wrap to the top
-const uint64_t INF_SHIFTED = (uint64_t) 0x7FF0000000000000ULL << 1;
 
-// The SSE control word (rounding, denormals) of the calling thread, given to the workers so that Q's divisions round as R's would
+// The SSE control word (rounding, denormals) of the calling thread, given to the workers so that Q's divisions round as on it
 inline unsigned get_mxcsr(){
 #ifdef HYPERCOM_X86
   return _mm_getcsr();
@@ -57,8 +58,6 @@ inline uint64_t sortable_key(double v){
   std::memcpy(&u, &v, sizeof u);
   return (u >> 63) ? ~u : (u | ((uint64_t) 1 << 63));
 }
-
-// flip_key (sortable_key on a value's bits) and zero_or_nan: keys.h, shared with the GPU kernels
 
 inline int bit_width(uint64_t x){
   return x ? 64 - hc::clz64(x) : 0;
@@ -140,5 +139,8 @@ inline void check_lambda(size_t nbytes, size_t nbase, const double *toff, size_t
     }
   }
 }
+
+}  // namespace detail
+}  // namespace hc
 
 #endif

@@ -1,12 +1,12 @@
 // screen.h: bounds of the sender and receiver scores of cell x cell grids without ranking them, for the background pairs of
-// prioritize_lr's p-values (R/screen.R)
+// the p-values of prioritization
 //
 // For each grid this gives every cell a lower and an upper bound of the sender and receiver scores that score.h returns. Each
 // entry Q = (a * b) / F of a within-sample block (the kernel's expression, so the same doubles, and the same skipped entries) is placed
 // in a value bucket of its order-preserving key. With S_d the number of entries in the buckets below bucket d, an entry of bucket d has
 // min rank - 1 in [S_d, S_{d+1} - 1] whatever the order inside the bucket. A score is the mean of its entries' (min rank - 1) / (K - 1),
 // so the sums of these integer bounds over the same entries (exact in uint64), divided as the kernel divides, bound it up to the
-// rounding of the divisions (~1e-16 relative; R/screen.R widens the bounds by 1e-12). Any partition of the keys into ordered buckets
+// rounding of the divisions (~1e-16 relative; the hosts widen the bounds by 1e-12). Any partition of the keys into ordered buckets
 // gives valid bounds; the buckets only set how tight they are.
 //
 // Buckets: from a sample of the entries (every SAMPLE_STEP-th entry of each block, at least SAMPLE_MIN entries in all, at most about
@@ -28,10 +28,11 @@
 // Λ's tiles instead of F, so the bounds hold for the memory-mode scores as the exact ones do for the exact scores. The keys are
 // integers made from integers, so they do not depend on the threads either. Only the diagonal is skipped (a and b are positive and
 // finite, so no key stands for 0 or NaN). The count pass reads each stored tile once and makes the keys of (i, j) and (j, i) from it
-// (count_tiles); the ids are kept tile-major. Memory: Λ's ~3 B per entry instead of the blocks' 8, so R gives an id budget of 2 B per
+// (count_tiles); the ids are kept tile-major. Memory: Λ's ~3 B per entry instead of the blocks' 8, so the hosts give an id budget of 2 B per
 // entry, one team for all threads, one id buffer (whole tiles: about 1 + 14 / s times 2 B per entry for a block of s cells).
 //
-// Include in exactly one translation unit of the host (the kernel's internals have internal linkage), not with score.h.
+// The internals are in hc::detail, with internal linkage: include this header in one translation unit of the host (score.h and
+// influence.h may share it).
 #ifndef HYPERCOM_SCREEN_H
 #define HYPERCOM_SCREEN_H
 
@@ -52,6 +53,8 @@
 #include "screen_ids.h"
 #include "threads.h"
 
+namespace hc {
+namespace detail {
 namespace {
 
 
@@ -269,8 +272,8 @@ inline size_t id_count(const Layout &lay, const Input &in){
 }
 
 // Member me of k: a and b of grid g for its share of the positions (blocks in order, the cells of a block in order), and in memory mode
-// their keys, as score.h makes them: ka = fix(ln a), kb = fix(ln b - ln D) + Λ's base. Every member gathers its share (one member alone
-// took 13 % of memory-mode screening at 20k cells: two logs per cell)
+// their keys, as score.h makes them: ka = fix(ln a), kb = fix(ln b - ln D) + Λ's base. Every member gathers its share (two logs
+// per cell in memory mode)
 void gather_share(const Layout &lay, const Input &in, size_t g, GridData &gd, size_t me, size_t k){
   const size_t p0 = in.n * me / k, p1 = in.n * (me + 1) / k;
   const double *A = in.A + (size_t) in.lig[g] * in.nA, *B = in.B + (size_t) in.rec[g];
@@ -528,12 +531,11 @@ template <class Count> void screen_teams(const Layout &lay, const Input &in, con
 }
 
 }  // namespace
-
-namespace hc {
+}  // namespace detail
 namespace {
 
-// The bounds of the sender and receiver scores of the grids. The constructor checks the arguments (std::invalid_argument, with the
-// messages R's tests expect) and lays out the blocks; run fills the host's four cells x grids matrices
+// The bounds of the sender and receiver scores of the grids. The constructor checks the arguments (std::invalid_argument) and lays
+// out the blocks; run fills the host's four cells x grids matrices
 class GridScreen {
  public:
   // Exact: the within-sample blocks of F (nblocks doubles)
@@ -551,7 +553,7 @@ class GridScreen {
     const size_t nblocks = lay.members.size();
     std::vector<size_t> sizes(nblocks);
     for(size_t blk = 0; blk < nblocks; ++blk) sizes[blk] = lay.members[blk].size();
-    check_lambda(nbytes, nbase, toff, ntoff, D, nD, x.A, x.A_rows * x.A_cols, x.B, x.B_rows * x.B_cols, sizes, x.A_rows, p,
+    detail::check_lambda(nbytes, nbase, toff, ntoff, D, nD, x.A, x.A_rows * x.A_cols, x.B, x.B_rows * x.B_cols, sizes, x.A_rows, p,
                  "grid screening");
     in.lam = bytes;
     in.sh = 52 - p;
@@ -578,8 +580,9 @@ class GridScreen {
   // kept across calls, or nullptr; check: the host's interrupt check
   void run(int threads, double id_budget, ScreenIds *kept, double *slo, double *shi, double *rlo, double *rhi, InterruptFn check) const {
     if(in.G == 0 || in.n == 0) return;
-    const Output out = {slo, shi, rlo, rhi};
-    const size_t step = std::max(std::max<size_t>(1, std::min<size_t>(SAMPLE_STEP, lay.total / SAMPLE_MIN)), (lay.total >> SCREEN_SAMPLE_BITS) | 1);
+    const detail::Output out = {slo, shi, rlo, rhi};
+    const size_t step = std::max(std::max<size_t>(1, std::min<size_t>(detail::SAMPLE_STEP, lay.total / detail::SAMPLE_MIN)),
+                                 (lay.total >> detail::SCREEN_SAMPLE_BITS) | 1);
     const size_t cores = std::thread::hardware_concurrency();
     size_t nt = threads < 1 ? 1 : (size_t) threads;
     if(cores > 0) nt = std::min(nt, cores);
@@ -588,34 +591,34 @@ class GridScreen {
 #else
     const bool narrow = lay.total < ((uint64_t) 1 << 32);
 #endif
-    const double ids = (double) id_count(lay, in) * sizeof(uint16_t);
+    const double ids = (double) detail::id_count(lay, in) * sizeof(uint16_t);
     const size_t k = id_budget > 0 ? (size_t) std::min<double>((double) nt, std::max(1.0, std::ceil((double) nt * ids / id_budget))) : 1;
-    if(narrow) screen_teams<uint32_t>(lay, in, out, nt, k, step, kept, check);
-    else screen_teams<uint64_t>(lay, in, out, nt, k, step, kept, check);
+    if(narrow) detail::screen_teams<uint32_t>(lay, in, out, nt, k, step, kept, check);
+    else detail::screen_teams<uint64_t>(lay, in, out, nt, k, step, kept, check);
   }
 
  private:
-  Layout lay;
-  Input in;
+  detail::Layout lay;
+  detail::Input in;
 
   // The blocks' layout, after checking the inputs: matching sizes, sample ids positive, gene indices in range
-  static Layout checked_layout(const GridArgs &x){
+  static detail::Layout checked_layout(const GridArgs &x){
     const size_t n = x.A_rows, G = x.G;
     if(x.B_cols != n || x.n != n || x.G_rec != G) throw std::invalid_argument("grid screening: inputs of different sizes");
-    check_samples(x.sample, x.n, "grid screening");
+    detail::check_samples(x.sample, x.n, "grid screening");
     for(size_t g = 0; g < G; ++g){
       if(x.lig[g] < 0 || (size_t) x.lig[g] >= x.A_cols || x.rec[g] < 0 || (size_t) x.rec[g] >= x.B_rows){
         throw std::invalid_argument("grid screening: gene index out of range");
       }
     }
 
-    return make_layout(x.sample, n);
+    return detail::make_layout(x.sample, n);
   }
 
   void check_rank_sums() const {
     size_t biggest = 0;
     for(const auto &m : lay.members) biggest = std::max(biggest, m.size());
-    if((double) biggest * (double) lay.total >= RANK_SUM_MAX) throw std::invalid_argument("grid screening: a sample too big for 64-bit rank sums");
+    if((double) biggest * (double) lay.total >= detail::RANK_SUM_MAX) throw std::invalid_argument("grid screening: a sample too big for 64-bit rank sums");
   }
 };
 

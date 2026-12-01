@@ -1,5 +1,5 @@
-// f2.h: log-domain integer keys (memory mode), shared by influence.cpp (Λ = log F tiles from the factors), score_grids.cpp and
-// screen_grids.cpp. A key orders ln(a b / F) as an integer made from integers only (fixlog52), so every computer gives the same bits:
+// f2.h: log-domain integer keys (memory mode), shared by influence.h (Λ = log F tiles from the factors), score.h and screen.h. A
+// key orders ln(a b / F) as an integer made from integers only (fixlog52), so every computer gives the same bits:
 // a grid entry's key is A[i] + B'[j] + Λ[i, j] (Λ = -ln F, rounded, stored as 6-byte offsets from a per-block base in tiles of the
 // upper triangle; F is symmetric). Scores are within ~1e-11 of the exact kernel's.
 #ifndef HYPERCOM_F2_H

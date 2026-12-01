@@ -1,6 +1,6 @@
 // grid_place.h: the entries of a grid put into their buckets and ranked. One thread appends them to slab lists; a team counts its
 // chunks' entries per bucket, turns the counts into offsets and places each chunk's entries (chunks, buckets and ranking units each
-// taken by one member at a time, barriers between the stages). Included by score_grids.cpp.
+// taken by one member at a time, barriers between the stages). Included by score.h.
 #ifndef HYPERCOM_GRID_PLACE_H
 #define HYPERCOM_GRID_PLACE_H
 
@@ -10,6 +10,8 @@
 #include <emmintrin.h>
 #endif
 
+namespace hc {
+namespace detail {
 namespace {
 
 // One thread: Q of each entry in position order, appended to its bucket's list of slabs. Kept out of line like pull_slabs and
@@ -300,5 +302,7 @@ void rank_buckets(Team &tm, const Buckets &bk, Work &w, size_t d0, size_t d1){
 }
 
 }  // namespace
+}  // namespace detail
+}  // namespace hc
 
 #endif

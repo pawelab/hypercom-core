@@ -17,7 +17,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include "hypercom/screen.h"
+#include "hypercom/f2.h"
+#include "hypercom/keys.h"
 #include "driver.h"
 
 namespace {
@@ -177,18 +178,15 @@ void test_score(const Case &c, const std::vector<int> &threads){
   }
 }
 
-// GridScreen on the blocks or on Λ: out[0..3] resized to cells x grids and filled (sender_lo, sender_hi, receiver_lo, receiver_hi)
+// GridScreen on the case's blocks or on its Λ: out[0..3] resized to cells x grids and filled (sender_lo, sender_hi, receiver_lo,
+// receiver_hi)
 void screen(const hc::GridArgs &x, const Case &c, bool lambda, int threads, double id_budget, hc::ScreenIds *kept, std::vector<double> out[4],
             hc::InterruptFn check){
   if(lambda){
-    const hc::GridScreen gs(x, c.bytes.data(), c.bytes.size(), c.base.data(), c.base.size(), c.toff.data(), c.toff.size(), c.D.data(),
-                            c.D.size(), c.p);
-    for(int k = 0; k < 4; ++k) out[k].assign(gs.cells() * x.G, 0.0);
-    gs.run(threads, id_budget, kept, out[0].data(), out[1].data(), out[2].data(), out[3].data(), check);
+    screen_lambda(x, c.bytes.data(), c.bytes.size(), c.base.data(), c.base.size(), c.toff.data(), c.toff.size(), c.D.data(), c.D.size(), c.p,
+                  threads, id_budget, kept, out, check);
   } else {
-    const hc::GridScreen gs(x, c.blocks.data(), c.blocks.size());
-    for(int k = 0; k < 4; ++k) out[k].assign(gs.cells() * x.G, 0.0);
-    gs.run(threads, id_budget, kept, out[0].data(), out[1].data(), out[2].data(), out[3].data(), check);
+    screen_blocks(x, c.blocks.data(), c.blocks.size(), threads, id_budget, kept, out, check);
   }
 }
 
@@ -257,7 +255,7 @@ void test_checks(const Case &c){
   bad[0] = 0;
   hc::GridArgs x = c.args(c.lig, c.rec);
   x.sample = bad.data();
-  std::vector<double> s, rr;
+  std::vector<double> s, rr, o4[4];
   expect(message([&]{ score_blocks(x, c.blocks.data(), c.blocks.size(), 1, 1, s, rr, never); }) ==
            "grid scoring: sample ids must be whole numbers from 1 to the number of cells", "check: score sample ids");
   expect(message([&]{ score_blocks(c.args(c.lig, c.rec), c.blocks.data(), c.blocks.size() - 1, 1, 1, s, rr, never); }) ==
@@ -267,9 +265,9 @@ void test_checks(const Case &c){
   std::vector<int> l = {(int) c.A_cols}, r = {0};
   expect(message([&]{ score_blocks(c.args(l, r), c.blocks.data(), c.blocks.size(), 1, 1, s, rr, never); }) ==
            "grid scoring: bad ligand or receptor index", "check: score gene index");
-  expect(message([&]{ hc::GridScreen gs(c.args(l, r), c.blocks.data(), c.blocks.size()); }) ==
+  expect(message([&]{ screen_blocks(c.args(l, r), c.blocks.data(), c.blocks.size(), 1, 0, nullptr, o4, never); }) ==
            "grid screening: gene index out of range", "check: screen gene index");
-  expect(message([&]{ hc::GridScreen gs(x, c.blocks.data(), c.blocks.size()); }) == "grid screening: sample ids must be whole numbers from 1 to the number of cells",
+  expect(message([&]{ screen_blocks(x, c.blocks.data(), c.blocks.size(), 1, 0, nullptr, o4, never); }) == "grid screening: sample ids must be whole numbers from 1 to the number of cells",
          "check: screen sample ids");
   // sample ids above the number of cells (they would size the blocks' table)
   std::vector<int> far = c.sample;
@@ -277,14 +275,14 @@ void test_checks(const Case &c){
   x.sample = far.data();
   expect(message([&]{ score_blocks(x, c.blocks.data(), c.blocks.size(), 1, 1, s, rr, never); }) ==
            "grid scoring: sample ids must be whole numbers from 1 to the number of cells", "check: score sample ids above n");
-  expect(message([&]{ hc::GridScreen gs(x, c.blocks.data(), c.blocks.size()); }) ==
+  expect(message([&]{ screen_blocks(x, c.blocks.data(), c.blocks.size(), 1, 0, nullptr, o4, never); }) ==
            "grid screening: sample ids must be whole numbers from 1 to the number of cells", "check: screen sample ids above n");
   // memory mode's key precision p: at most 48 bits, so the keys fit int64 (checked before Λ, so no tiles needed)
   const double one = 1;
   const std::vector<int> l0 = {0}, r0 = {0};
   expect(message([&]{ score_lambda(c.args(l0, r0), nullptr, 0, &one, 1, &one, 1, &one, 1, 49, 1, 1, s, rr, never); }) ==
            "grid scoring: p must be in 0..48", "check: score p");
-  expect(message([&]{ hc::GridScreen gs(c.args(l0, r0), nullptr, 0, &one, 1, &one, 1, &one, 1, 49); }) == "grid screening: p must be in 0..48",
+  expect(message([&]{ screen_lambda(c.args(l0, r0), nullptr, 0, &one, 1, &one, 1, &one, 1, 49, 1, 0, nullptr, o4, never); }) == "grid screening: p must be in 0..48",
          "check: screen p");
   expect(message([&]{ check_key_bits(49); }) == "memory mode: p must be in 0..48", "check: influence p");
   expect(message([&]{ check_key_bits(-1); }) == "memory mode: p must be in 0..48", "check: influence p negative");
@@ -296,8 +294,8 @@ void test_checks(const Case &c){
                           D.data(), D.size(), c.p, 1, 1, s, rr, never);
            }) == "grid scoring: D must be positive and finite", "check: lambda D");
     expect(message([&]{
-             hc::GridScreen gs(c.args(l, r), c.bytes.data(), c.bytes.size() - 8, c.base.data(), c.base.size(), c.toff.data(),
-                               c.toff.size(), c.D.data(), c.D.size(), c.p);
+             screen_lambda(c.args(l, r), c.bytes.data(), c.bytes.size() - 8, c.base.data(), c.base.size(), c.toff.data(), c.toff.size(),
+                           c.D.data(), c.D.size(), c.p, 1, 0, nullptr, o4, never);
            }) == "grid screening: gene index out of range", "check: screen lambda order");
   }
 }

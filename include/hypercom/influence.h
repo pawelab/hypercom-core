@@ -14,14 +14,14 @@
 //   fill_block       F[rows, cols]; influence_blocks: the grid kernels' within-sample blocks (dense_blocks: from a dense F)
 //   influence_lambda memory mode's Λ = -ln F tiles of 6-byte integer keys (f2.h), a panel at a time, no F block held
 // Threads: fill_block, C and Z split their columns among worker threads (threads.h), each entry made by one thread in a fixed order, so
-// the results do not depend on the thread count. Errors: std::invalid_argument / std::runtime_error with R's texts, hc::Interrupted.
+// the results do not depend on the thread count. Errors: std::invalid_argument, std::runtime_error, hc::Interrupted.
 //
 // No contraction of a * b + c into one fused multiply-add: an FMA rounds once instead of twice, so F would differ in the last bits
 // between CPUs that have one (arm64) and those whose default build does not use it (x86-64). Clang honours the standard pragma; GCC
 // ignores it in C++ and contracts on arm64 (its default -ffp-contract=fast), so there F can differ in the last bits; MSVC does not
 // contract by default.
 //
-// Include in exactly one translation unit of the host (internal linkage), not with score.h or screen.h.
+// Internal linkage: include this header in one translation unit of the host (score.h and screen.h may share it).
 #ifndef HYPERCOM_INFLUENCE_H
 #define HYPERCOM_INFLUENCE_H
 
@@ -54,7 +54,7 @@ const int64_t MARGIN = (int64_t) 1 << 20;  // influence_lambda: Λ's base lies t
                                         // libm's logs and fixlog52 can differ (a few units at 2^-44)
 static_assert(PANEL % f2::TILE == 0, "a panel's rows end on a tile's edge");
 
-// printf-style message, as R's Rcpp::stop formats it
+// printf-style message
 template <class... Args> std::string format(const char *fmt, Args... args){
   char buf[512];
   std::snprintf(buf, sizeof buf, fmt, args...);
@@ -154,8 +154,8 @@ inline void check_nodes(const int *idx, size_t n, size_t N){
 inline std::vector<std::vector<int>> cell_blocks(const int *cell, size_t ncell, const int *sample, size_t nsample, size_t N, const char *what){
   check_nodes(cell, ncell, N);
   if(nsample != ncell) throw std::invalid_argument(std::string(what) + ": one sample per cell");
-  check_samples(sample, nsample, what);
-  std::vector<std::vector<int>> blocks = sample_blocks(sample, nsample);
+  detail::check_samples(sample, nsample, what);
+  std::vector<std::vector<int>> blocks = detail::sample_blocks(sample, nsample);
   for(std::vector<int> &m : blocks){
     for(int &k : m) k = cell[k];
   }

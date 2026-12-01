@@ -1,6 +1,6 @@
-// score.h: sender and receiver scores of cell x cell grids, within one ulp of those of HyperCom 0.0.0.9000
+// score.h: sender and receiver scores of cell x cell grids, within one ulp of those of HyperCom's original R code
 //
-// For a ligand l and one receptor subunit r, HyperCom 0.0.0.9000 builds the cell x cell grid
+// For a ligand l and one receptor subunit r, the original R code builds the cell x cell grid
 //   Q[i, j] = (F[i, l] * F[r, j]) / F[i, j]      (F = influence matrix; Q[i, j] = F[i, j] for the network score)
 // sets cross-sample entries, the diagonal, zeros and NaN to NA, percent-ranks the remaining K entries together
 // ((min rank - 1) / (K - 1)) and averages the ranks over j (sender of i, colMeans) and over i (receiver of j, rowMeans).
@@ -8,12 +8,12 @@
 // Here only the within-sample blocks are visited (every cross-sample entry is NA). Entries are ranked by an
 // order-preserving integer image of their value: each entry falls in one of the grid's value buckets in key order, or in one
 // of two catch-alls below and above the sampled key range. The bounds come from a sample of the entries: 2^b1 buckets of
-// equal width (b1 = 11-15, growing with the grid; fewer when the sampled key range is narrow), or, for a grid above the
-// cache budget scored by several threads, buckets of equal counts from a histogram of the sample, so every bucket sorts in
-// L2. Each entry's key bits go to its bucket, then each bucket is sorted in cache as packed (key bits, index) words and its
-// entries get their min ranks in place. Any partition in key order gives the same ranks. Each score is its exact integer rank
-// sum divided once, sum / (count x (K - 1)), correctly rounded: the same on every computer, and within one ulp of the long double
-// means of HyperCom 0.0.0.9000. A team of threads scores one grid at a time; several teams run at once when their grids fit the
+// equal width (b1 = 11-14, growing with the grid; up to 15 for a big grid's wide key range; fewer when the sampled key range is
+// narrow), or, for a grid above the cache budget scored by several threads, buckets of equal counts from a histogram of the
+// sample, so every bucket sorts in L2. Each entry's key bits go to its bucket, then each bucket is sorted in cache as packed (key
+// bits, index) words and its entries get their min ranks in place. Any partition in key order gives the same ranks. Each score is
+// its exact integer rank sum divided once, sum / (count x (K - 1)), correctly rounded: the same on every computer, and within one
+// ulp of the long double means of the original R code. A team of threads scores one grid at a time; several teams run at once when their grids fit the
 // cache together, else one team takes all threads and splits the row ranges of a big block among them. Threads run as threads.h
 // runs them (errors and interrupts stop the run at the next barrier). Memory per within-sample entry per team: its bucket id (2 B)
 // and its key bits, 8 B, or 6 B for a grid above the cache budget on several threads (a bucket then keeps at most 48 key bits; the
@@ -34,8 +34,8 @@
 // The stages are in headers included here in order: grid_team.h (limits, knobs, Cells, Buckets, Team, Work), grid_sort.h (ranking a
 // bucket), grid_input.h (the entries: Q or keys), grid_buckets.h (sampling, the buckets), grid_place.h (counting, placing, ranking the
 // buckets), grid_sums.h (rank sums, scores), grid_passes.h (passes > 1). This file runs a team (run_team) and the teams (run_grids).
-//
-// Include in exactly one translation unit of the host (the kernel's internals have internal linkage), not with screen.h.
+// The internals are in hc::detail, with internal linkage: include this header in one translation unit of the host (screen.h and
+// influence.h may share it).
 
 #ifndef HYPERCOM_SCORE_H
 #define HYPERCOM_SCORE_H
@@ -63,6 +63,8 @@
 #include "grid_sums.h"
 #include "grid_passes.h"
 
+namespace hc {
+namespace detail {
 namespace {
 
 
@@ -88,8 +90,8 @@ void run_team(const Cells &c, Team &tm, size_t me, const int *lig, const int *re
     if(me == 0){
       tm.g = failed.load() ? G : next.fetch_add(1);
       if(tm.g < G){
-        tm.l = lig[tm.g];
-        tm.r = rec[tm.g];
+        tm.lig = lig[tm.g];
+        tm.rec = rec[tm.g];
       }
       tm.next_count = 0;
       tm.next_split = 0;
@@ -222,12 +224,11 @@ void run_grids(const Cells &c, const int *lp, const int *rp, size_t G, int threa
 }
 
 }  // namespace
-
-namespace hc {
+}  // namespace detail
 namespace {
 
-// The sender and receiver scores of the grids. The constructor checks the arguments (std::invalid_argument, with the messages R's
-// tests expect) and groups the cells; run fills the host's cells x grids matrices
+// The sender and receiver scores of the grids. The constructor checks the arguments (std::invalid_argument) and groups the cells;
+// run fills the host's cells x grids matrices
 class GridScore {
  public:
   // The exact kernel on the within-sample blocks of F (nblocks doubles). passes > 1 ranks a big grid on several threads in that many
@@ -250,7 +251,7 @@ class GridScore {
     const size_t nblocks = c.block_start.size() - 1;
     std::vector<size_t> sizes(nblocks);
     for(size_t blk = 0; blk < nblocks; ++blk) sizes[blk] = c.block_start[blk + 1] - c.block_start[blk];
-    check_lambda(nbytes, nbase, toff, ntoff, D, nD, x.A, x.A_rows * x.A_cols, x.B, x.B_rows * x.B_cols, sizes, n, p, "grid scoring");
+    detail::check_lambda(nbytes, nbase, toff, ntoff, D, nD, x.A, x.A_rows * x.A_cols, x.B, x.B_rows * x.B_cols, sizes, n, p, "grid scoring");
     c.LamT = bytes;
     c.lbase.resize(nblocks);
     if(nblocks > 0) std::memcpy(c.lbase.data(), base, nblocks * sizeof(int64_t));  // int64 bits in doubles
@@ -272,11 +273,11 @@ class GridScore {
 
   // sender and receiver: cells() x G each, column-major, zero-filled; check: the host's interrupt check
   void run(int threads, double *sender, double *receiver, InterruptFn check) const {
-    run_grids(c, lig, rec, G, threads, npasses, sender, receiver, check);
+    detail::run_grids(c, lig, rec, G, threads, npasses, sender, receiver, check);
   }
 
  private:
-  Cells c;
+  detail::Cells c;
   const int *lig, *rec;
   size_t G, npasses;
 
@@ -286,7 +287,7 @@ class GridScore {
     if(x.A_rows != x.n || x.B_cols != x.n) throw std::invalid_argument("grid scoring: A needs one row and B one column per cell");
     if(x.G_rec != x.G) throw std::invalid_argument("grid scoring: one receptor per ligand");
     if(passes < 1) throw std::invalid_argument("grid scoring: passes must be at least 1");
-    check_samples(x.sample, x.n, "grid scoring");
+    detail::check_samples(x.sample, x.n, "grid scoring");
     for(size_t g = 0; g < x.G; ++g){
       if((int64_t) x.lig[g] >= (int64_t) x.A_cols || (int64_t) x.rec[g] >= (int64_t) x.B_rows || (x.lig[g] < 0) != (x.rec[g] < 0)){
         throw std::invalid_argument("grid scoring: bad ligand or receptor index");
@@ -300,7 +301,7 @@ class GridScore {
     c.A = x.A;
     c.B = x.B;
     c.nrec = x.B_rows;
-    group_cells(c, x.sample, x.n);
+    detail::group_cells(c, x.sample, x.n);
   }
 };
 
@@ -316,7 +317,8 @@ struct KernelConstants {
 };
 
 inline KernelConstants kernel_constants(){
-  return {(double) CACHE_BUDGET, (double) GRID_ENTRY_BYTES, (double) PASS_SLACK_DIV, (double) PASS_SLACK_MAX, f2::KEY_BITS};
+  return {(double) detail::CACHE_BUDGET, (double) detail::GRID_ENTRY_BYTES, (double) detail::PASS_SLACK_DIV,
+          (double) detail::PASS_SLACK_MAX, f2::KEY_BITS};
 }
 
 }  // namespace hc

@@ -1,4 +1,4 @@
-// threads.h: the worker threads of the kernels (score_grids.cpp, screen_grids.cpp, influence.cpp)
+// threads.h: the worker threads of the kernels (score.h, screen.h, influence.h)
 //
 // The calling thread does no kernel work: it starts the workers, then waits for them and asks the host (R or Python) every POLL_MS
 // whether the user has interrupted (Ctrl-C, Esc), through the host's InterruptFn, which only the host's main thread may call. A worker
