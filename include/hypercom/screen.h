@@ -141,18 +141,6 @@ struct ScreenBuckets {
   }
 };
 
-// fn(key) for the sampled entries of a unit (every step-th entry of its block, counted from the block's first), those not skipped
-template <class Fn> void sample_unit(const Layout &lay, const double *F, const GridData &gd, const Layout::Unit &u, size_t step, Fn fn){
-  const size_t s = lay.members[u.blk].size();
-  const double *Fb = F + lay.off[u.blk], *a = gd.a[u.blk].data(), *b = gd.b[u.blk].data();
-  for(size_t q = (u.j0 * s + step - 1) / step * step; q < u.j1 * s; q += step){
-    const size_t jj = q / s, ii = q % s;
-    const double v = (a[ii] * b[jj]) / Fb[q];
-    if(skipped(ii, jj, v)) continue;
-    fn(sortable_key(v));
-  }
-}
-
 // The coarse cells of the sampled key range [lo, hi]; none if nothing was sampled (every entry then goes to catch-all 1)
 void set_range(ScreenBuckets &bk, uint64_t lo, uint64_t hi){
   bk.nb = 0;
@@ -294,16 +282,26 @@ void gather_share(const Layout &lay, const Input &in, size_t g, GridData &gd, si
   }
 }
 
-// Memory mode: sample_unit on the keys
-template <class Fn> void sample_tiles(const Layout &lay, const Input &in, const GridData &gd, const Layout::Unit &u, size_t step, Fn fn){
+// fn(key) for the sampled entries of a unit (every step-th entry of its block, counted from the block's first), those not skipped:
+// Q's order-preserving key, or in memory mode the entry's integer key (only the diagonal skipped)
+template <class Fn> void sample_unit(const Layout &lay, const Input &in, const GridData &gd, const Layout::Unit &u, size_t step, Fn fn){
   const size_t s = lay.members[u.blk].size();
-  const int64_t *ka = gd.ka[u.blk].data(), *kb = gd.kb[u.blk].data();
-  const char *T = in.lam + in.toff[u.blk];
-  for(size_t q = (u.j0 * s + step - 1) / step * step; q < u.j1 * s; q += step){
-    const size_t jj = q / s, ii = q % s;
-    if(ii == jj) continue;
-    fn((uint64_t) (ka[ii] + kb[jj] + f2::tile_value(T, ii, jj)) ^ SIGN);
+  auto each = [&](auto key){
+    for(size_t q = (u.j0 * s + step - 1) / step * step; q < u.j1 * s; q += step) key(q / s, q % s, q);
+  };
+  if(in.lam){
+    const int64_t *ka = gd.ka[u.blk].data(), *kb = gd.kb[u.blk].data();
+    const char *T = in.lam + in.toff[u.blk];
+    each([&](size_t jj, size_t ii, size_t){
+      if(ii != jj) fn((uint64_t) (ka[ii] + kb[jj] + f2::tile_value(T, ii, jj)) ^ SIGN);
+    });
+    return;
   }
+  const double *Fb = in.F + lay.off[u.blk], *a = gd.a[u.blk].data(), *b = gd.b[u.blk].data();
+  each([&](size_t jj, size_t ii, size_t q){
+    const double v = (a[ii] * b[jj]) / Fb[q];
+    if(!skipped(ii, jj, v)) fn(sortable_key(v));
+  });
 }
 
 // Memory mode: count_unit on the keys, each stored Λ tile read once, in storage order. Unit J (one column of tiles) takes tiles (I, J),
@@ -439,8 +437,7 @@ template <class Count> void run_member(const Layout &lay, const Input &in, const
     uint64_t lo = ~(uint64_t) 0, hi = 0;
     auto range = [&](uint64_t key){ lo = std::min(lo, key); hi = std::max(hi, key); };
     for(size_t x = tm.unit[0].fetch_add(1); x < U; x = tm.unit[0].fetch_add(1)){
-      if(in.lam) sample_tiles(lay, in, tm.gd, lay.units[x], step, range);
-      else sample_unit(lay, in.F, tm.gd, lay.units[x], step, range);
+      sample_unit(lay, in, tm.gd, lay.units[x], step, range);
     }
     tm.lo[me] = lo;
     tm.hi[me] = hi;
@@ -450,8 +447,7 @@ template <class Count> void run_member(const Layout &lay, const Input &in, const
     std::fill(hm, hm + ((size_t) 1 << COARSE_BITS), 0);
     auto tally = [&](uint64_t key){ ++hm[(key - bk.lo) >> bk.cshift]; };
     for(size_t x = tm.unit[1].fetch_add(1); x < U; x = tm.unit[1].fetch_add(1)){
-      if(in.lam) sample_tiles(lay, in, tm.gd, lay.units[x], step, tally);
-      else sample_unit(lay, in.F, tm.gd, lay.units[x], step, tally);
+      sample_unit(lay, in, tm.gd, lay.units[x], step, tally);
     }
     if(!tm.bar.wait(failed)) return;
     for(size_t c = 0; c < bk.ncoarse; ++c){
