@@ -38,6 +38,10 @@ struct InfluenceArgs {
 // hc::check_key_bits (influence.h): throws unless p is a key precision memory mode accepts
 void check_key_bits(int p);
 
+// hc::fill_block (influence.h) of rows x cols from the factors (cell, sample unused) into out, resized
+void fill_check(const InfluenceArgs &x, const std::vector<int> &rows, const std::vector<int> &cols, int threads, std::vector<double> &out,
+                hc::InterruptFn check);
+
 // Delta from the row sums, the within-sample blocks and Λ's tiles (bytes, base, toff) from the factors, as R makes them
 void influence_check(const InfluenceArgs &x, int threads, std::vector<double> &delta, std::vector<double> &blocks, std::vector<char> &bytes,
                      std::vector<double> &base, std::vector<double> &toff, hc::InterruptFn check);

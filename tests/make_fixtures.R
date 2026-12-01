@@ -3,10 +3,12 @@
 # not depend on threads, teams or passes, so one R run per case checks every driver build (test knobs too).
 #
 #   Rscript tests/make_fixtures.R <out_dir> <threads> [cases]
-#   cases: comma-separated of synth, bundled, big (default all)
-# Needs HyperCom 0.3.2 (master aa7107a, the user library). Each case is a directory of raw little-endian arrays (.f64 doubles, .i32
-# ints, .u8 bytes) and meta.txt (one "name value" per line).
-#   synth   277 cells in samples 1, 3, 4 (2 empty), dense random blocks with ties, zeros and NaN; exact scoring and screening
+#   cases: comma-separated of synth, small, bundled, big (default all)
+# Needs HyperCom 0.3.2 (the release; the cases in git were made with it). Each case is a directory of raw little-endian arrays (.f64
+# doubles, .i32 ints, .u8 bytes) and meta.txt (one "name value" per line).
+#   synth   277 cells in samples 1, 3, 4 (2 empty), dense random blocks with ties, zeros and NaN; exact scoring and screening (in git)
+#   small   250 cells of alexanian2021 in two samples through HyperCom with 16 interactions (woodbury), the first 8 pairs + the
+#           network; exact, memory mode, screening of both, and the woodbury factors (in git, < 1 MB)
 #   bundled alexanian2021 through HyperCom (woodbury), 8 pairs + the network; exact, memory mode, screening of both; the woodbury
 #           factors (H's slots, rs, delta, Z, r) and the cells' nodes, from which the core remakes the blocks and the tiles
 #   big     2,400 cells resampled from alexanian2021 in samples of 1,600 and 800 (a grid above the 24 MB cache budget); as bundled
@@ -114,9 +116,10 @@ write_case <- function(name, A, B, sample, lig, rec, blocks, lambda=NULL, infl=N
 #' @param counts A gene x cell count matrix
 #' @param metadata A data frame with a sample column, cells as row names
 #' @param pairs An integer number of ligand-receptor pairs
+#' @param lrdb A ligand-receptor database
 #' @noRd
-write_pipeline_case <- function(name, counts, metadata, pairs=8){
-  res <- HyperCom(cellchat.mm.lrdb, counts, metadata, sample="sample", threads=threads, prioritize=FALSE, verbose=FALSE, outdir=NULL)
+write_pipeline_case <- function(name, counts, metadata, pairs=8, lrdb=cellchat.mm.lrdb){
+  res <- HyperCom(lrdb, counts, metadata, sample="sample", threads=threads, prioritize=FALSE, verbose=FALSE, outdir=NULL)
   stopifnot(inherits(res$infMat, "hypercom_influence"))
   lrs <- res$lrs[seq_len(pairs), ]
   ligands <- c(lrs$ligand, NA)
@@ -142,6 +145,16 @@ if("synth" %in% cases){
   lig <- c(0L, 1L, 2L, 3L, 0L, -1L, 3L)
   rec <- c(0L, 1L, 2L, 0L, 2L, -1L, 1L)
   write_case("synth", A, B, sample, lig, rec, blocks)
+}
+
+if("small" %in% cases){
+  set.seed(3)
+  counts <- alexanian2021.counts
+  X <- counts[, sort(sample(ncol(counts), 250))]
+  metadata <- data.frame(sample=rep(c("s1", "s2"), c(150, 100)), row.names=colnames(X))
+  lrs <- generate_lrs_table(filter_counts(X, cellchat.mm.lrdb, outfile=NULL), cellchat.mm.lrdb, outfile=NULL)
+  lrdb <- cellchat.mm.lrdb[cellchat.mm.lrdb$interaction %in% lrs$interaction[seq_len(16)], ]
+  write_pipeline_case("small", X, metadata, lrdb=lrdb)
 }
 
 if("bundled" %in% cases){

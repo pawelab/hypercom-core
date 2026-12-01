@@ -1,11 +1,14 @@
 // driver.cpp: the core's tests without R or Python. Runs the cases of make_fixtures.R through the core and checks every output bit for
 // bit against R HyperCom 0.3.2's, at several thread counts and passes (the outputs depend on neither), with and without kept screening
-// ids; remakes the blocks and Λ's tiles from R's woodbury factors; checks fixlog52's 64-bit halves against __int128, the argument
-// checks' messages, and the interrupt.
+// ids; remakes the blocks and Λ's tiles from R's woodbury factors; checks fixlog52's 64-bit halves against __int128, the error
+// messages (the size limits on made-up samples, in test builds too), and that an interrupt stops scoring, screening and the influence
+// matrix.
 //
 //   driver <fixtures_dir> [threads,...]    (default threads 1,2,4)
-// A case directory that is missing is skipped with a note (synth is in git; bundled and big are made by make_fixtures.R). Exit status 0
-// when every check passes. Build: tests/build.sh (g++, clang, MSVC, sanitizers, test knobs).
+// A case directory that is missing is skipped with a note (synth and small are in git; bundled and big are made by make_fixtures.R).
+// Exit status 0 when every check passes. Build: CMakeLists.txt, or tests/build.sh (R's flags, MSVC, sanitizers, test knobs).
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -239,7 +242,7 @@ void test_influence(const Case &c, const std::vector<int> &threads){
   }
 }
 
-// Argument checks: the messages R's tests expect
+// Argument checks: the messages the hosts show (the hosts' tests match some of them)
 void test_checks(const Case &c){
   auto message = [](auto fn){
     try {
@@ -286,30 +289,189 @@ void test_checks(const Case &c){
          "check: screen p");
   expect(message([&]{ check_key_bits(49); }) == "memory mode: p must be from 0 to 48 (the default is 44)", "check: influence p");
   expect(message([&]{ check_key_bits(-1); }) == "memory mode: p must be from 0 to 48 (the default is 44)", "check: influence p negative");
+  // the lengths of lig and rec, A's rows and B's columns
+  std::vector<int> l2 = {0, 0};
+  expect(message([&]{ score_blocks(c.args(l2, r0), c.blocks.data(), c.blocks.size(), 1, 1, s, rr, never); }) ==
+           "grid scoring: lig and rec must have the same length (one receptor per ligand)", "check: score lig and rec");
+  expect(message([&]{ screen_blocks(c.args(l2, r0), c.blocks.data(), c.blocks.size(), 1, 0, nullptr, o4, never); }) ==
+           "grid screening: A needs one row, B one column and sample one id per cell, and lig and rec the same length", "check: screen sizes");
+  hc::GridArgs short_a = c.args(l0, r0);
+  --short_a.A_rows;
+  expect(message([&]{ score_blocks(short_a, c.blocks.data(), c.blocks.size(), 1, 1, s, rr, never); }) ==
+           "grid scoring: A needs one row and B one column per cell", "check: score sizes");
+  expect(message([&]{ screen_blocks(c.args(l0, r0), c.blocks.data(), c.blocks.size() - 1, 1, 0, nullptr, o4, never); }) ==
+           "grid screening: blocks do not match the samples; make them again for these cells", "check: screen blocks");
   if(c.lambda){
+    const hc::GridArgs x0 = c.args(l0, r0);
+    auto score_with = [&](size_t nbytes, size_t nbase, const std::vector<double> &D, const hc::GridArgs &xa){
+      return message([&]{
+        score_lambda(xa, c.bytes.data(), nbytes, c.base.data(), nbase, c.toff.data(), c.toff.size(), D.data(), D.size(), c.p, 1, 1, s, rr,
+                     never);
+      });
+    };
+    auto screen_with = [&](size_t nbytes, size_t nbase, const std::vector<double> &D, const hc::GridArgs &xa){
+      return message([&]{
+        screen_lambda(xa, c.bytes.data(), nbytes, c.base.data(), nbase, c.toff.data(), c.toff.size(), D.data(), D.size(), c.p, 1, 0, nullptr,
+                      o4, never);
+      });
+    };
+    const std::string lam_short = ": the memory-mode data (lambda) are shorter than these samples need; make them again for these cells";
+    const std::string lam_other = ": the memory-mode data (lambda) were made for other samples; make them again for these cells";
+    const std::string d_bad = ": D (each cell's row sum in the adjacency) must be positive and finite";
     std::vector<double> D = c.D;
     D[0] = 0;
-    expect(message([&]{
-             score_lambda(c.args(c.lig, c.rec), c.bytes.data(), c.bytes.size(), c.base.data(), c.base.size(), c.toff.data(), c.toff.size(),
-                          D.data(), D.size(), c.p, 1, 1, s, rr, never);
-           }) == "grid scoring: D (each cell's row sum in the adjacency) must be positive and finite", "check: lambda D");
-    expect(message([&]{
-             screen_lambda(c.args(l, r), c.bytes.data(), c.bytes.size() - 8, c.base.data(), c.base.size(), c.toff.data(), c.toff.size(),
-                           c.D.data(), c.D.size(), c.p, 1, 0, nullptr, o4, never);
-           }) == "grid screening: a ligand or receptor index is out of range (lig: 0-based columns of A, rec: 0-based rows of B)", "check: screen lambda order");
+    expect(score_with(c.bytes.size(), c.base.size(), D, x0) == "grid scoring" + d_bad, "check: score lambda D");
+    expect(screen_with(c.bytes.size(), c.base.size(), D, x0) == "grid screening" + d_bad, "check: screen lambda D");
+    const std::vector<double> D1(c.D.begin(), c.D.end() - 1);
+    expect(score_with(c.bytes.size(), c.base.size(), D1, x0) == "grid scoring: D needs one value per cell", "check: score lambda D count");
+    expect(screen_with(c.bytes.size(), c.base.size(), D1, x0) == "grid screening: D needs one value per cell", "check: screen lambda D count");
+    expect(score_with(c.bytes.size() - 8, c.base.size(), c.D, x0) == "grid scoring" + lam_short, "check: score lambda bytes");
+    expect(screen_with(c.bytes.size() - 8, c.base.size(), c.D, x0) == "grid screening" + lam_short, "check: screen lambda bytes");
+    expect(score_with(c.bytes.size(), c.base.size() - 1, c.D, x0) == "grid scoring" + lam_other, "check: score lambda blocks");
+    expect(screen_with(c.bytes.size(), c.base.size() - 1, c.D, x0) == "grid screening" + lam_other, "check: screen lambda blocks");
+    // A and B: every value of the case's (they hold the logs' arguments), one set to 0
+    std::vector<double> A0 = c.A, B0 = c.B;
+    A0[1] = 0;
+    B0[1] = 0;
+    hc::GridArgs xa = x0, xb = x0;
+    xa.A = A0.data();
+    xb.B = B0.data();
+    const std::string advice = " to be positive and finite; use the exact kernels (give more memory)";
+    expect(score_with(c.bytes.size(), c.base.size(), c.D, xa) == "grid scoring: memory mode needs every value of A" + advice, "check: score A");
+    expect(screen_with(c.bytes.size(), c.base.size(), c.D, xb) == "grid screening: memory mode needs every value of B" + advice,
+           "check: screen B");
   }
 }
 
-// An interrupt that is always pending stops a run that takes longer than one poll
-void test_interrupt(const Case &c){
-  std::vector<double> s, r;
-  bool stopped = false;
-  try {
-    for(int k = 0; k < 20 && !stopped; ++k) score_blocks(c.args(c.lig, c.rec), c.blocks.data(), c.blocks.size(), 1, 1, s, r, always);
-  } catch(const hc::Interrupted &){
-    stopped = true;
+// The size limits, on samples made up for them (A, B and the blocks are never read before the checks throw)
+void test_limits(){
+  auto message = [](auto fn){
+    try {
+      fn();
+    } catch(const std::exception &e){
+      return std::string(e.what());
+    }
+    return std::string("no error");
+  };
+  const std::vector<int> l0 = {0}, r0 = {0};
+  const double one = 1;
+  std::vector<double> s, r, o4[4];
+  // one sample of 2.1 million cells: its cells times its squared size pass the rank sums' limit, 9.2e18
+  const size_t n = 2100000;
+  std::vector<int> sample(n, 1);
+  const hc::GridArgs x = {&one, n, 1, &one, 1, n, sample.data(), n, l0.data(), r0.data(), 1, 1};
+  const std::string too_big = ": a sample is too big (its cells times the sum of squared sample sizes must stay below 9.2e18); split it into "
+                              "smaller samples";
+#ifndef HYPERCOM_GRID_MAX
+  expect(message([&]{ score_blocks(x, &one, n * n, 1, 1, s, r, never); }) == "grid scoring" + too_big, "check: score rank sum limit");
+#endif
+  expect(message([&]{ screen_blocks(x, &one, n * n, 1, 0, nullptr, o4, never); }) == "grid screening" + too_big, "check: screen rank sum limit");
+#ifdef HYPERCOM_GRID_MAX
+  // test builds lower the grid's limit (2^52 entries) to HYPERCOM_GRID_MAX: one sample just above it
+  const size_t m = (size_t) std::ceil(std::sqrt((double) HYPERCOM_GRID_MAX));
+  const hc::GridArgs xm = {&one, m, 1, &one, 1, m, sample.data(), m, l0.data(), r0.data(), 1, 1};
+  expect(message([&]{ score_blocks(xm, &one, m * m, 1, 1, s, r, never); }) ==
+           "grid scoring: too many cells (the sum of squared sample sizes must stay below 2^52); split the cells into more samples",
+         "check: score grid limit");
+#endif
+#ifdef HYPERCOM_BUCKET_MAX
+  // test builds lower a value range's limit (2^32 - 1 entries) to HYPERCOM_BUCKET_MAX: one sample whose entries are all equal, on one
+  // thread and on two
+  const size_t e = (size_t) std::ceil(std::sqrt((double) HYPERCOM_BUCKET_MAX)) + 2;
+  const std::vector<double> ones(e * e, 1.0);
+  const hc::GridArgs xe = {ones.data(), e, 1, ones.data(), 1, e, sample.data(), e, l0.data(), r0.data(), 1, 1};
+  const std::string ties = "grid scoring: too many entries of one grid have nearly the same value to rank them; split the cells into "
+                           "smaller samples";
+  for(int t : {1, 2}){
+    expect(message([&]{ score_blocks(xe, ones.data(), e * e, 1, t, s, r, never); }) == ties,
+           "check: score bucket limit threads " + std::to_string(t));
   }
-  expect(stopped, c.name + " interrupt");
+#endif
+}
+
+// Whether an interrupt that is always pending stops run(reps) (true) while it runs; run(reps) does reps times the work, reps from 1
+// growing until a run takes longer than one poll (at most max_reps)
+template <class Run> bool interrupted(Run run, size_t max_reps){
+  for(size_t reps = 1; reps <= max_reps; reps *= 4){
+    try {
+      run(reps);
+    } catch(const hc::Interrupted &){
+      return true;
+    }
+  }
+  return false;
+}
+
+// An interrupt stops scoring and screening (the case's grids repeated) at one thread and at the most threads
+void test_interrupt(const Case &c, const std::vector<int> &threads){
+  std::vector<int> l, r;
+  for(size_t g = 0; g < c.G; ++g){
+    if(c.lig[g] < 0) continue;
+    l.push_back(c.lig[g]);
+    r.push_back(c.rec[g]);
+  }
+  const size_t max_reps = std::max<size_t>(1, ((size_t) 1 << 21) / (c.n * l.size()));  // outputs of at most 2^21 doubles each
+  int most = 1;
+  for(int t : threads) most = std::max(most, t);
+  for(int t : {1, most}){
+    const std::string w = c.name + " interrupt threads " + std::to_string(t);
+    expect(interrupted([&](size_t reps){
+             std::vector<int> lr, rr;
+             for(size_t k = 0; k < reps; ++k){
+               lr.insert(lr.end(), l.begin(), l.end());
+               rr.insert(rr.end(), r.begin(), r.end());
+             }
+             std::vector<double> s, rc;
+             score_blocks(c.args(lr, rr), c.blocks.data(), c.blocks.size(), 1, t, s, rc, always);
+           }, max_reps), w + " scoring");
+    expect(interrupted([&](size_t reps){
+             std::vector<int> lr, rr;
+             for(size_t k = 0; k < reps; ++k){
+               lr.insert(lr.end(), l.begin(), l.end());
+               rr.insert(rr.end(), r.begin(), r.end());
+             }
+             std::vector<double> out[4];
+             screen_blocks(c.args(lr, rr), c.blocks.data(), c.blocks.size(), t, 0, nullptr, out, always);
+           }, max_reps), w + " screening");
+    if(c.lambda){
+      expect(interrupted([&](size_t reps){
+               std::vector<int> lr, rr;
+               for(size_t k = 0; k < reps; ++k){
+                 lr.insert(lr.end(), l.begin(), l.end());
+                 rr.insert(rr.end(), r.begin(), r.end());
+               }
+               std::vector<double> s, rc;
+               score_lambda(c.args(lr, rr), c.bytes.data(), c.bytes.size(), c.base.data(), c.base.size(), c.toff.data(), c.toff.size(),
+                            c.D.data(), c.D.size(), c.p, 1, t, s, rc, always);
+             }, max_reps), w + " memory mode");
+    }
+  }
+}
+
+// An interrupt stops the influence matrix's blocks, at one thread and at the most threads: made-up factors, 4096 hyperedges holding
+// every one of 256 nodes, the block of the nodes and the nodes repeated
+void test_interrupt_influence(const std::vector<int> &threads){
+  const size_t N = 256, E = 4096;
+  std::vector<int> hp(E + 1), hi(N * E);
+  std::vector<double> hx(N * E, 1.0), rs(N, 1.0), delta(N, 2.0 * E), Z(E * N);
+  std::mt19937_64 rng(3);
+  for(size_t e = 0; e <= E; ++e) hp[e] = (int) (e * N);
+  for(size_t k = 0; k < N * E; ++k) hi[k] = (int) (k % N);
+  for(double &z : Z) z = 1.0 + (double) (rng() >> 40) / 16777216.0;
+  const InfluenceArgs x = {hp.data(), hi.data(), hx.data(), hp.size(), hi.size(), N, E, rs.data(), delta.data(), Z.data(), 0.5, nullptr,
+                           nullptr, 0, f2::KEY_BITS};
+  std::vector<int> rows(N);
+  for(size_t i = 0; i < N; ++i) rows[i] = (int) i;
+  int most = 1;
+  for(int t : threads) most = std::max(most, t);
+  for(int t : {1, most}){
+    expect(interrupted([&](size_t reps){
+             std::vector<int> cols;
+             for(size_t k = 0; k < reps; ++k) cols.insert(cols.end(), rows.begin(), rows.end());
+             std::vector<double> out;
+             fill_check(x, rows, cols, t, out, always);
+           }, 256), "influence interrupt threads " + std::to_string(t));
+  }
 }
 
 // fixlog52 with 64-bit halves (MSVC's arithmetic) against __int128 on every exponent and random mantissas
@@ -394,7 +556,9 @@ int main(int argc, char **argv){
   test_fixlog();
   test_div_bits();
   test_fixlog_bits();
-  for(const char *name : {"synth", "bundled", "big"}){
+  test_limits();
+  test_interrupt_influence(threads);
+  for(const char *name : {"synth", "small", "bundled", "big"}){
     Case c;
     if(!load(argv[1], name, c)){
       std::printf("note: no case %s\n", name);
@@ -404,7 +568,7 @@ int main(int argc, char **argv){
     test_screen(c, threads);
     test_checks(c);
     if(c.factors) test_influence(c, threads);
-    if(std::string(name) == "big") test_interrupt(c);
+    test_interrupt(c, threads);
     std::printf("%s: done (%d checks so far, %d failed)\n", name, checks, failures);
   }
   std::printf("%s: %d checks, %d failed\n", failures ? "FAIL" : "OK", checks, failures);

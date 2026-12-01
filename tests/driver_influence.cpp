@@ -22,3 +22,11 @@ void influence_check(const InfluenceArgs &x, int threads, std::vector<double> &d
   bytes.assign(total + f2::SLACK, 0);
   hc::influence_lambda(h, ny, x.Z, x.rs, x.delta, x.r, bl, x.p, threads, bytes.data(), toff.data(), base.data(), check);
 }
+
+void fill_check(const InfluenceArgs &x, const std::vector<int> &rows, const std::vector<int> &cols, int threads, std::vector<double> &out,
+                hc::InterruptFn check){
+  const hc::Incidence h = hc::node_incidence(x.hp, x.np, x.hi, x.nnz, x.hx, x.nnz, (int) x.N);
+  const std::vector<double> ny = hc::scaled_incidence(h, x.delta);
+  out.assign(rows.size() * cols.size(), 0.0);
+  hc::fill_block(h, ny, x.Z, x.rs, x.delta, x.r, rows.data(), rows.size(), cols.data(), cols.size(), out.data(), rows.size(), threads, check);
+}

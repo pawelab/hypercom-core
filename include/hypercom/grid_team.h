@@ -24,14 +24,17 @@ static_assert(IDS_MAX + 1 < SKIP, "equal-count bucket ids must stay below SKIP")
 static_assert(NARROW_BITS == 8 * 6, "a 6-byte pool slot holds 48 key bits");
 // Ranks are uint32. A grid of LOCAL_FROM entries or more (run stores only) keeps each rank counted from its bucket's first and adds
 // the bucket's start (64-bit) when reading it, so a bucket holds at most BUCKET_MAX entries. A chunk holds fewer than CHUNK_MAX
-// entries, so its per-bucket counts (uint32) cannot wrap, and a slab-stored grid (one chunk) keeps global ranks. The three macros are
-// test-only knobs: test builds lower them (-DHYPERCOM_LOCAL_FROM=0 -DHYPERCOM_BUCKET_MAX=... -DHYPERCOM_CHUNK_MAX=...) so that small
-// grids take the paths of huge ones; a release build leaves them at these values.
+// entries, so its per-bucket counts (uint32) cannot wrap, and a slab-stored grid (one chunk) keeps global ranks. The four macros
+// (with HYPERCOM_GRID_MAX) are test-only knobs: test builds lower them (-DHYPERCOM_LOCAL_FROM=0 -DHYPERCOM_BUCKET_MAX=... and so on)
+// so that small grids take the paths of huge ones and reach the limits' errors; a release build leaves them at these values.
 #ifndef HYPERCOM_LOCAL_FROM
 #define HYPERCOM_LOCAL_FROM 0xFFFFFFFFu
 #endif
 #ifndef HYPERCOM_BUCKET_MAX
 #define HYPERCOM_BUCKET_MAX 0xFFFFFFFFu
+#endif
+#ifndef HYPERCOM_GRID_MAX
+#define HYPERCOM_GRID_MAX ((size_t) 1 << 52)
 #endif
 #ifndef HYPERCOM_CHUNK_MAX
 #define HYPERCOM_CHUNK_MAX 0xFFFFFFFFu
@@ -39,7 +42,7 @@ static_assert(NARROW_BITS == 8 * 6, "a 6-byte pool slot holds 48 key bits");
 const size_t LOCAL_FROM = HYPERCOM_LOCAL_FROM;
 const size_t BUCKET_MAX = HYPERCOM_BUCKET_MAX;
 const size_t CHUNK_MAX = HYPERCOM_CHUNK_MAX;
-const size_t GRID_MAX = (size_t) 1 << 52;  // entries of a grid: R's longest vector; ranks and their count exact as doubles
+const size_t GRID_MAX = HYPERCOM_GRID_MAX;  // entries of a grid: R's longest vector; ranks and their count exact as doubles
 // A value bucket holds more than BUCKET_MAX entries (2^32 - 1: a sample far bigger than memory allows, or very many equal values)
 const char *const BUCKET_ERROR = "too many entries of one grid have nearly the same value to rank them; split the cells into smaller "
                                  "samples";
