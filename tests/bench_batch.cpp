@@ -22,6 +22,10 @@ template <class T> std::vector<T> read_raw(const std::string &path, size_t n){
 }
 
 int main(int argc, char **argv){
+  if(argc < 4){
+    std::fprintf(stderr, "usage: bench_batch <dir> <threads> <reps>\n");
+    return 2;
+  }
   const std::string dir = argv[1];
   const int threads = std::atoi(argv[2]), reps = std::atoi(argv[3]);
   std::ifstream d(dir + "/dims.txt");
