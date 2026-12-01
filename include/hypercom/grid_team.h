@@ -181,9 +181,9 @@ const size_t SPLIT_EXACT = 4, STRIPS_MEMORY = 4, SPLIT_MEMORY = 2;
 // in passes > 1 (multi) stores no bucket ids and keeps the keys of one range of buckets at a time: cap6 6-byte slots, about cap / passes
 // plus an eighth for a range cut at a bucket's edge.
 struct Team {
-  Team(const Cells &c, size_t size, bool alone, size_t passes) : size(size), bar(size), step(std::max(SAMPLE_STEP, (c.cap >> RANK_SAMPLE_BITS) | 1)),
+  Team(const Cells &c, size_t members, bool alone, size_t passes) : size(members), bar(members), step(std::max(SAMPLE_STEP, (c.cap >> RANK_SAMPLE_BITS) | 1)),
                                                                  a(c.out.size()), b(c.out.size()), ka(c.LamT ? c.out.size() : 0),
-                                                                 kb(c.LamT ? c.out.size() : 0), lo(size), hi(size) {
+                                                                 kb(c.LamT ? c.out.size() : 0), lo(members), hi(members) {
     // a chunk holds at most 2 x target entries (a run of blocks) or target + s (rows of a block of s cells): only a grid of CHUNK_MAX
     // entries or more needs smaller chunks, so smaller grids are cut as before (one thread: one chunk, slabs)
     const bool memory = c.LamT != nullptr;

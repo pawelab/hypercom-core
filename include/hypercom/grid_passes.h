@@ -69,16 +69,18 @@ uint64_t range_first(const Buckets &bk, size_t d){
 }
 
 // Multi, the leader: the buckets cut into ranges of at most cap6 narrow entries and each range's keys. Wide buckets go to ext and do not
-// count, so no cut falls at an empty or a wide bucket (the catch-alls among them)
-void cut_ranges(Team &tm, const Buckets &bk){
+// count, so no cut falls at an empty or a wide bucket (the catch-alls among them). memory: memory mode (for the error's advice)
+void cut_ranges(Team &tm, const Buckets &bk, bool memory){
   const size_t NB = bk.nb + 2;
   tm.ranges.assign(1, 0);
   size_t in = 0;
   for(size_t d = 0; d < NB; ++d){
     const size_t e = bk.bits(d) > NARROW_BITS ? 0 : tm.tot[d];
     if(e > tm.cap6){
-      throw std::runtime_error("a value bucket holds more entries than the key pool of one pass (very many equal values); use the "
-                               "exact kernels (give more memory)");
+      throw std::runtime_error(memory ? "too many entries of one grid have nearly the same value to rank them in several passes; give "
+                                        "more memory (fewer passes, or the exact kernels)"
+                                      : "too many entries of one grid have nearly the same value to rank them in several passes; use "
+                                        "fewer passes");
     }
     if(in + e > tm.cap6){
       tm.ranges.push_back(d);
@@ -193,7 +195,7 @@ void finish_rows(const Cells &c, Team &tm, size_t me, double denom, double *snd)
 // member's share of the scores, one division each
 void run_passes(const Cells &c, Team &tm, size_t me, const Buckets &bk, Work &w, const std::atomic<bool> &failed, double *snd, double *rcv){
   const size_t n = c.out.size(), nchunks = tm.chunks.size(), NB = bk.nb + 2;
-  if(me == 0) cut_ranges(tm, bk);
+  if(me == 0) cut_ranges(tm, bk, c.LamT != nullptr);
   tm.bar.sync(failed);
   for(size_t r = 0; r + 1 < tm.ranges.size(); ++r){
     const size_t d0 = tm.ranges[r], d1 = tm.ranges[r + 1];

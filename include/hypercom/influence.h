@@ -290,7 +290,7 @@ inline void dense_blocks(const double *F, size_t N, const std::vector<std::vecto
 
 // Memory mode: the fractional bits of Λ's keys
 inline void check_key_bits(int p){
-  if(p < 0 || p > 52) throw std::invalid_argument("memory mode: p must be in 0..52");
+  if(p < 0 || p > f2::KEY_BITS_MAX) throw std::invalid_argument("memory mode: p must be in 0..48");
 }
 
 // Memory mode, the layout of Λ's tiles: each block's byte offset (toff, doubles as R keeps them) and the bytes of all (the host

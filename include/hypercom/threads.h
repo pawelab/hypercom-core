@@ -45,7 +45,7 @@ void lower_thread_priority();
 // The host's check at most every POLL_MS, for work that runs on the calling thread between its units
 class Poll {
  public:
-  explicit Poll(InterruptFn check) : check(check) {}
+  explicit Poll(InterruptFn fn) : check(fn) {}
 
   bool operator()(){
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
@@ -66,7 +66,7 @@ class Stop {
   std::atomic<bool> failed{false};
   const InterruptFn check;              // the host's interrupt check, asked by run_threads' waiting thread
 
-  explicit Stop(InterruptFn check) : check(check) {}
+  explicit Stop(InterruptFn fn) : check(fn) {}
 
   // In a worker's catch(...): records the exception being handled if it is the first failure
   void caught() noexcept {
@@ -86,7 +86,7 @@ class Stop {
     out_of_memory = memory;
     try {
       message = msg;
-    } catch(...){}
+    } catch(...){}                      // noexcept: without memory for the text, failed is still set
   }
 
   // Calling thread only
@@ -119,7 +119,7 @@ const unsigned SPIN = 100;              // busy-wait rounds before a thread wait
 // unwinds to run_threads.
 class Barrier {
  public:
-  explicit Barrier(size_t n) : n(n) {}
+  explicit Barrier(size_t members) : n(members) {}
 
   bool wait(const std::atomic<bool> &failed){
     const size_t ph = phase.load(std::memory_order_acquire);

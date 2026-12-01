@@ -510,7 +510,7 @@ template <class Count> void screen_teams(const Layout &lay, const Input &in, con
   std::vector<std::pair<size_t, size_t>> member;  // each thread's team and place in it
   try {
     for(size_t t = 0; t < nteams; ++t){
-      teams.emplace_back(new ScreenTeam<Count>(lay, in, nt / nteams + (t < nt % nteams), t, kept));
+      teams.push_back(std::make_unique<ScreenTeam<Count>>(lay, in, nt / nteams + (t < nt % nteams), t, kept));
       for(size_t me = 0; me < teams[t]->size; ++me) member.emplace_back(t, me);
     }
   } catch(const std::bad_alloc &){
@@ -573,21 +573,23 @@ class GridScreen {
     return in.n;
   }
 
-  // sender_lo, sender_hi, receiver_lo, receiver_hi: cells() x G each, column-major (every entry written); teams of threads as small as
-  // their bucket ids fit id_budget bytes together (0: one team per thread); kept: the ids kept across calls, or nullptr; check: the
-  // host's interrupt check
+  // sender_lo, sender_hi, receiver_lo, receiver_hi: cells() x G each, column-major (every entry written); threads: at most the
+  // hardware's; teams of threads as small as their bucket ids fit id_budget bytes together (0: one team per thread); kept: the ids
+  // kept across calls, or nullptr; check: the host's interrupt check
   void run(int threads, double id_budget, ScreenIds *kept, double *slo, double *shi, double *rlo, double *rhi, InterruptFn check) const {
     if(in.G == 0 || in.n == 0) return;
     const Output out = {slo, shi, rlo, rhi};
     const size_t step = std::max(std::max<size_t>(1, std::min<size_t>(SAMPLE_STEP, lay.total / SAMPLE_MIN)), (lay.total >> SCREEN_SAMPLE_BITS) | 1);
-    const int nt = std::max(1, threads);
+    const size_t cores = std::thread::hardware_concurrency();
+    size_t nt = threads < 1 ? 1 : (size_t) threads;
+    if(cores > 0) nt = std::min(nt, cores);
 #ifdef HYPERCOM_SCREEN_WIDE
     const bool narrow = false;          // test builds: the uint64 counts that grids of 2^32 entries or more use
 #else
     const bool narrow = lay.total < ((uint64_t) 1 << 32);
 #endif
     const double ids = (double) id_count(lay, in) * sizeof(uint16_t);
-    const size_t k = id_budget > 0 ? (size_t) std::min<double>(nt, std::max(1.0, std::ceil(nt * ids / id_budget))) : (size_t) nt;
+    const size_t k = id_budget > 0 ? (size_t) std::min<double>((double) nt, std::max(1.0, std::ceil((double) nt * ids / id_budget))) : 1;
     if(narrow) screen_teams<uint32_t>(lay, in, out, nt, k, step, kept, check);
     else screen_teams<uint64_t>(lay, in, out, nt, k, step, kept, check);
   }

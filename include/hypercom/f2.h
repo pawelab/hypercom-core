@@ -23,8 +23,11 @@ __extension__ typedef unsigned __int128 u128;
 #error "HyperCom needs a 64-bit build (a compiler with __int128): install the 64-bit build of R 4.2 or later"
 #endif
 
-// Fractional bits of the keys at which R makes Λ (lambda_blocks): ln F to 2^-44, while a block's span still fits 48 bits
+// Fractional bits of the keys at which the hosts make Λ: ln F to 2^-44, while a block's span still fits 48 bits
 const int KEY_BITS = 44;
+// The most fractional bits the kernels accept. A key adds the logs of positive finite doubles (each below 745 in magnitude) and
+// their differences, at most about 3700 = 2^11.9 at 2^p, so int64 keys need p <= 51; 48 leaves a margin of 8
+const int KEY_BITS_MAX = 48;
 
 // The 128-bit product of a and b as two halves
 inline void mul128(uint64_t a, uint64_t b, uint64_t &hi, uint64_t &lo){

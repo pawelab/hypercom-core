@@ -88,12 +88,15 @@ inline void make_q(const double *a, double bj, const double *f, size_t m, double
   for(; k < m; ++k) q[k] = (a[k] * bj) / f[k];
 }
 
-// The cells of each within-sample block, by their position 0..n-1: samples ascending (ids >= 1, checked by the caller), empty
-// samples skipped, the cells of a sample in the given order. The blocks F[cells, cells] follow one another column-major in
-// this order.
+// The cells of each within-sample block, by their position 0..n-1: samples ascending (ids 1..n, checked by the caller with
+// check_samples; checked here too), empty samples skipped, the cells of a sample in the given order. The blocks F[cells, cells]
+// follow one another column-major in this order.
 inline std::vector<std::vector<int>> sample_blocks(const int *sample, size_t n){
   int n_samples = 0;
-  for(size_t k = 0; k < n; ++k) n_samples = std::max(n_samples, sample[k]);
+  for(size_t k = 0; k < n; ++k){
+    if(sample[k] < 1 || (size_t) sample[k] > n) throw std::invalid_argument("sample ids must be whole numbers from 1 to the number of cells");
+    n_samples = std::max(n_samples, sample[k]);
+  }
   std::vector<std::vector<int>> members(n_samples);
   for(size_t k = 0; k < n; ++k) members[sample[k] - 1].push_back((int) k);
   members.erase(std::remove_if(members.begin(), members.end(), [](const std::vector<int> &m){ return m.empty(); }), members.end());
@@ -101,10 +104,12 @@ inline std::vector<std::vector<int>> sample_blocks(const int *sample, size_t n){
   return members;
 }
 
-// Throws (what: the error's prefix) unless every sample id is a positive integer
+// Throws (what: the error's prefix) unless every sample id is in 1..n (n cells: at most n samples)
 inline void check_samples(const int *sample, size_t n, const char *what){
   for(size_t k = 0; k < n; ++k){
-    if(sample[k] < 1) throw std::invalid_argument(std::string(what) + ": sample ids must be positive integers");
+    if(sample[k] < 1 || (size_t) sample[k] > n){
+      throw std::invalid_argument(std::string(what) + ": sample ids must be whole numbers from 1 to the number of cells");
+    }
   }
 }
 
@@ -114,7 +119,7 @@ inline void check_samples(const int *sample, size_t n, const char *what){
 inline void check_lambda(size_t nbytes, size_t nbase, const double *toff, size_t ntoff, const double *D, size_t nD, const double *A,
                          size_t nA, const double *B, size_t nB, const std::vector<size_t> &sizes, size_t n, int p, const char *what){
   const std::string w(what);
-  if(p < 0 || p > 52) throw std::invalid_argument(w + ": p must be in 0..52");
+  if(p < 0 || p > f2::KEY_BITS_MAX) throw std::invalid_argument(w + ": p must be in 0..48");
   if(nD != n) throw std::invalid_argument(w + ": one D per cell");
   for(size_t k = 0; k < n; ++k){
     if(!(D[k] > 0) || !std::isfinite(D[k])) throw std::invalid_argument(w + ": D must be positive and finite");

@@ -2,6 +2,10 @@
 #include "hypercom/influence.h"
 #include "driver.h"
 
+void check_key_bits(int p){
+  hc::check_key_bits(p);
+}
+
 void influence_check(const InfluenceArgs &x, int threads, std::vector<double> &delta, std::vector<double> &blocks, std::vector<char> &bytes,
                      std::vector<double> &base, std::vector<double> &toff, hc::InterruptFn check){
   const hc::Incidence h = hc::node_incidence(x.hp, x.np, x.hi, x.nnz, x.hx, x.nnz, (int) x.N);

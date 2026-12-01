@@ -204,7 +204,7 @@ void run_grids(const Cells &c, const int *lp, const int *rp, size_t G, int threa
   std::vector<std::pair<Team *, size_t>> member;  // each thread's team and place in it
   try {
     for(size_t k = 0; k < nteams; ++k){
-      teams.emplace_back(new Team(c, nt / nteams + (k < nt % nteams ? 1 : 0), nt == 1, passes));
+      teams.push_back(std::make_unique<Team>(c, nt / nteams + (k < nt % nteams ? 1 : 0), nt == 1, passes));
       for(size_t me = 0; me < teams[k]->size; ++me) member.emplace_back(teams[k].get(), me);
     }
   } catch(std::bad_alloc &){
@@ -232,8 +232,8 @@ class GridScore {
  public:
   // The exact kernel on the within-sample blocks of F (nblocks doubles). passes > 1 ranks a big grid on several threads in that many
   // ranges of buckets (the multi-pass path memory mode takes; the same scores at any passes)
-  GridScore(const GridArgs &x, const double *blocks, size_t nblocks, int passes) : lig(x.lig), rec(x.rec), G(x.G), passes((size_t) passes) {
-    check(x, passes);
+  GridScore(const GridArgs &x, const double *blocks, size_t nblocks, int passes) : lig(x.lig), rec(x.rec), G(x.G), npasses((size_t) passes) {
+    check_args(x, passes);
     block_cells(x);
     if(nblocks != c.cap) throw std::invalid_argument("grid scoring: the blocks must hold every within-sample entry");
     c.Fb = blocks;
@@ -243,8 +243,8 @@ class GridScore {
   // (base: int64 bits in doubles); D: the adjacency's row sums of the cells, in the order of sample; A and B every entry positive and
   // finite
   GridScore(const GridArgs &x, const char *bytes, size_t nbytes, const double *base, size_t nbase, const double *toff, size_t ntoff,
-            const double *D, size_t nD, int p, int passes) : lig(x.lig), rec(x.rec), G(x.G), passes((size_t) passes) {
-    check(x, passes);
+            const double *D, size_t nD, int p, int passes) : lig(x.lig), rec(x.rec), G(x.G), npasses((size_t) passes) {
+    check_args(x, passes);
     const size_t n = x.n;
     block_cells(x);
     const size_t nblocks = c.block_start.size() - 1;
@@ -272,17 +272,17 @@ class GridScore {
 
   // sender and receiver: cells() x G each, column-major, zero-filled; check: the host's interrupt check
   void run(int threads, double *sender, double *receiver, InterruptFn check) const {
-    run_grids(c, lig, rec, G, threads, passes, sender, receiver, check);
+    run_grids(c, lig, rec, G, threads, npasses, sender, receiver, check);
   }
 
  private:
   Cells c;
   const int *lig, *rec;
-  size_t G, passes;
+  size_t G, npasses;
 
   // One row of A and one column of B per cell, one receptor per ligand (both negative for the network grid), passes at least 1,
   // sample ids positive
-  static void check(const GridArgs &x, int passes){
+  static void check_args(const GridArgs &x, int passes){
     if(x.A_rows != x.n || x.B_cols != x.n) throw std::invalid_argument("grid scoring: A needs one row and B one column per cell");
     if(x.G_rec != x.G) throw std::invalid_argument("grid scoring: one receptor per ligand");
     if(passes < 1) throw std::invalid_argument("grid scoring: passes must be at least 1");
