@@ -1,18 +1,27 @@
-// driver.h: the scoring kernel for the test driver, from its own translation unit (score.h and screen.h are never in one)
+// driver.h: the kernels for the test driver, from their own translation units (driver_score.cpp: scoring and screening;
+// driver_influence.cpp: the influence matrix); each throws as the core does
 #ifndef HYPERCOM_DRIVER_H
 #define HYPERCOM_DRIVER_H
 
 #include <cstddef>
 #include <vector>
 #include "hypercom/grid_args.h"
+#include "hypercom/screen_ids.h"
 #include "hypercom/threads.h"
 
-// GridScore on the blocks or on Λ: sender and receiver resized to cells x grids and filled; throws as the core does
+// GridScore on the blocks or on Λ: sender and receiver resized to cells x grids and filled
 void score_blocks(const hc::GridArgs &x, const double *blocks, size_t nblocks, int passes, int threads, std::vector<double> &sender,
                   std::vector<double> &receiver, hc::InterruptFn check);
 void score_lambda(const hc::GridArgs &x, const char *bytes, size_t nbytes, const double *base, size_t nbase, const double *toff, size_t ntoff,
                   const double *D, size_t nD, int p, int passes, int threads, std::vector<double> &sender, std::vector<double> &receiver,
                   hc::InterruptFn check);
+
+// GridScreen on the blocks or on Λ: out[0..3] resized to cells x grids and filled (sender_lo, sender_hi, receiver_lo, receiver_hi)
+void screen_blocks(const hc::GridArgs &x, const double *blocks, size_t nblocks, int threads, double id_budget, hc::ScreenIds *kept,
+                   std::vector<double> out[4], hc::InterruptFn check);
+void screen_lambda(const hc::GridArgs &x, const char *bytes, size_t nbytes, const double *base, size_t nbase, const double *toff, size_t ntoff,
+                   const double *D, size_t nD, int p, int threads, double id_budget, hc::ScreenIds *kept, std::vector<double> out[4],
+                   hc::InterruptFn check);
 
 // The woodbury factors of R (H's CSC slots, row sums, delta, Z column-major E x N, r) and the cells (0-based nodes, sample ids)
 struct InfluenceArgs {
@@ -25,6 +34,13 @@ struct InfluenceArgs {
   size_t ncell;
   int p;
 };
+
+// hc::check_key_bits (influence.h): throws unless p is a key precision memory mode accepts
+void check_key_bits(int p);
+
+// hc::fill_block (influence.h) of rows x cols from the factors (cell, sample unused) into out, resized
+void fill_check(const InfluenceArgs &x, const std::vector<int> &rows, const std::vector<int> &cols, int threads, std::vector<double> &out,
+                hc::InterruptFn check);
 
 // Delta from the row sums, the within-sample blocks and Λ's tiles (bytes, base, toff) from the factors, as R makes them
 void influence_check(const InfluenceArgs &x, int threads, std::vector<double> &delta, std::vector<double> &blocks, std::vector<char> &bytes,

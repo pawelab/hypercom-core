@@ -1,0 +1,10 @@
+n 191
+A_cols 3
+B_rows 3
+G 9
+blocks 18421
+G_screen 8
+bytes 65672
+p 44
+nodes 205
+edges 30

@@ -3,7 +3,8 @@
     python tools/vendor.py <dest_dir>            copy include/hypercom/*.h to dest_dir, write dest_dir/CORE_REF
     python tools/vendor.py --gpu <dest_dir>      copy the GPU kernels (gpu/*.cuh) and keys.h to dest_dir/hypercom/, write
                                                  dest_dir/CORE_REF (Python only: the port's package data, compiled by NVRTC)
-    python tools/vendor.py --check [--gpu] <dest_dir>    exit 1 unless dest_dir's files match its CORE_REF
+    python tools/vendor.py --check [--gpu] <dest_dir>    exit 1 unless dest_dir's files match its CORE_REF; warn when CORE_REF is
+                                                         not the core's HEAD (and name the headers that differ from it)
 
 R: dest_dir = HyperCom/src/core; Python: HyperCom-py/csrc/core, and --gpu HyperCom-py/src/hypercom/cuda. CORE_REF holds the core commit (with "+dirty" when the core has
 uncommitted changes, "none" before its first commit) and the MD5 of each header (R checks them with tools::md5sum; a guard against
@@ -29,7 +30,8 @@ def core_commit():
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     except subprocess.CalledProcessError:
         return "none"
-    dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "--", "include"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "--", "include"], check=False, cwd=ROOT, capture_output=True,
+                           text=True).stdout.strip()
     return head + ("+dirty" if dirty else "")
 
 
@@ -88,6 +90,15 @@ def check(dest, gpu=False):
         print("core headers differ from CORE_REF (" + commit + "):", ", ".join(bad + extra), "; re-run tools/vendor.py")
         return 1
     print("core headers match CORE_REF", commit)
+    head = core_commit()
+    if commit != head:
+        core = {rel.as_posix() for rel in gpu_files()} if gpu else {h.name for h in SOURCE.glob("*.h")}
+        base = SOURCE.parent if gpu else SOURCE
+        stale = sorted(name for name in files if name not in core or md5_file(base / name) != files[name])
+        stale += sorted(core - set(files))
+        print("warning: CORE_REF is " + commit + ", the core is at " + head + ";",
+              ("these headers differ from the core's: " + ", ".join(stale)) if stale else "the headers are the core's",
+              "(re-run tools/vendor.py to update CORE_REF)")
     return 0
 
 
