@@ -73,11 +73,11 @@ class Stop {
     try {
       throw;
     } catch(const std::bad_alloc &){
-      set("not enough memory", true);
+      set("not enough memory; use fewer threads or close other programs", true);
     } catch(const std::exception &e){
       set(e.what());
     } catch(...){
-      set("unknown error");
+      set("internal error (an unknown exception), please report at https://github.com/pawelab/HyperCom/issues");
     }
   }
 
@@ -168,7 +168,7 @@ template <class Fn> void run_threads(size_t n, Stop &stop, Fn fn){
     for(size_t k = 0; k < n; ++k) pool.emplace_back(body, k);
   } catch(...){
     char msg[64];
-    std::snprintf(msg, sizeof msg, "could not start %d threads", (int) n);
+    std::snprintf(msg, sizeof msg, "could not start %d threads; use fewer threads", (int) n);
     stop.set(msg);
   }
   {

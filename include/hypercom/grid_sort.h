@@ -238,7 +238,10 @@ struct SlabKeys {
 // A bucket's keys hold at most its t key bits, by construction. A bit above them (seen: the keys or-ed together) can only come from a
 // memory error; the key would index past the counts of the sort, so hist masks the index and this stops the run before the scatter
 inline void check_key_width(uint64_t seen, int t){
-  if(t < 64 && (seen >> t) != 0) throw std::runtime_error("a key is wider than its value bucket (a memory error? check the computer's RAM)");
+  if(t < 64 && (seen >> t) != 0){
+    throw std::runtime_error("internal error: a value changed while it was ranked (faulty memory?); please report at "
+                             "https://github.com/pawelab/HyperCom/issues");
+  }
 }
 
 // The min rank - 1 of each of the n sorted words y (key bits << I | index) to keys: first plus the position of the first word with

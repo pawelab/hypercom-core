@@ -517,8 +517,8 @@ template <class Count> void screen_teams(const Layout &lay, const Input &in, con
       for(size_t me = 0; me < teams[t]->size; ++me) member.emplace_back(t, me);
     }
   } catch(const std::bad_alloc &){
-    throw hc::OutOfMemory("grid screening: not enough memory for the bucket ids (" + std::to_string(id_count(lay, in) * sizeof(uint16_t) >> 20) +
-                          " MB per team of threads)");
+    throw hc::OutOfMemory("grid screening: not enough memory (" + std::to_string(id_count(lay, in) * sizeof(uint16_t) >> 20) +
+                          " MB per team of threads); use fewer threads or close other programs");
   }
   std::atomic<size_t> next(0);
   hc::Stop stop(check);
@@ -541,7 +541,7 @@ class GridScreen {
   // Exact: the within-sample blocks of F (nblocks doubles)
   GridScreen(const GridArgs &x, const double *blocks, size_t nblocks) : lay(checked_layout(x)),
     in{blocks, x.A, x.B, x.lig, x.rec, x.A_rows, x.B_rows, x.A_rows, x.G} {
-    if(nblocks != lay.total) throw std::invalid_argument("grid screening: blocks do not match the samples");
+    if(nblocks != lay.total) throw std::invalid_argument("grid screening: blocks do not match the samples; make them again for these cells");
     check_rank_sums();
   }
 
@@ -604,11 +604,15 @@ class GridScreen {
   // The blocks' layout, after checking the inputs: matching sizes, sample ids positive, gene indices in range
   static detail::Layout checked_layout(const GridArgs &x){
     const size_t n = x.A_rows, G = x.G;
-    if(x.B_cols != n || x.n != n || x.G_rec != G) throw std::invalid_argument("grid screening: inputs of different sizes");
+    if(x.B_cols != n || x.n != n || x.G_rec != G){
+      throw std::invalid_argument("grid screening: A needs one row, B one column and sample one id per cell, and lig and rec the same "
+                                  "length");
+    }
     detail::check_samples(x.sample, x.n, "grid screening");
     for(size_t g = 0; g < G; ++g){
       if(x.lig[g] < 0 || (size_t) x.lig[g] >= x.A_cols || x.rec[g] < 0 || (size_t) x.rec[g] >= x.B_rows){
-        throw std::invalid_argument("grid screening: gene index out of range");
+        throw std::invalid_argument("grid screening: a ligand or receptor index is out of range (lig: 0-based columns of A, rec: 0-based "
+                                    "rows of B)");
       }
     }
 
@@ -618,7 +622,10 @@ class GridScreen {
   void check_rank_sums() const {
     size_t biggest = 0;
     for(const auto &m : lay.members) biggest = std::max(biggest, m.size());
-    if((double) biggest * (double) lay.total >= detail::RANK_SUM_MAX) throw std::invalid_argument("grid screening: a sample too big for 64-bit rank sums");
+    if((double) biggest * (double) lay.total >= detail::RANK_SUM_MAX){
+      throw std::invalid_argument("grid screening: a sample is too big (its cells times the sum of squared sample sizes must stay below "
+                                  "9.2e18); split it into smaller samples");
+    }
   }
 };
 

@@ -54,6 +54,9 @@ const int64_t MARGIN = (int64_t) 1 << 20;  // influence_lambda: Λ's base lies t
                                         // libm's logs and fixlog52 can differ (a few units at 2^-44)
 static_assert(PANEL % f2::TILE == 0, "a panel's rows end on a tile's edge");
 
+// The error for H's slots that are not a compressed-column matrix
+const char *const H_FORM = "H must be a node x hyperedge sparse matrix in compressed-column form (R's dgCMatrix, scipy's csc_matrix)";
+
 // printf-style message
 template <class... Args> std::string format(const char *fmt, Args... args){
   char buf[512];
@@ -96,17 +99,17 @@ struct Incidence {
 };
 
 inline Incidence node_incidence(const int *hp, size_t np, const int *hi, size_t nhi, const double *hx, size_t nhx, int n){
-  if(n < 1) throw std::invalid_argument("the incidence needs at least one node");
-  if(np < 2 || hp[0] != 0 || (size_t) hp[np - 1] != nhi || nhi != nhx) throw std::invalid_argument("H must be the slots of a node x hyperedge dgCMatrix");
+  if(n < 1) throw std::invalid_argument("the hypergraph needs at least one node");
+  if(np < 2 || hp[0] != 0 || (size_t) hp[np - 1] != nhi || nhi != nhx) throw std::invalid_argument(H_FORM);
   Incidence h;
   h.N = n;
   h.E = np - 1;
   const size_t NNZ = nhi;
   for(size_t e = 0; e < h.E; ++e){
-    if(hp[e + 1] < hp[e]) throw std::invalid_argument("H must be the slots of a node x hyperedge dgCMatrix");
+    if(hp[e + 1] < hp[e]) throw std::invalid_argument(H_FORM);
   }
   for(size_t k = 0; k < NNZ; ++k){
-    if(hi[k] < 0 || hi[k] >= n || !(hx[k] > 0) || !std::isfinite(hx[k])) throw std::invalid_argument("H must hold positive incidence counts of the nodes");
+    if(hi[k] < 0 || hi[k] >= n || !(hx[k] > 0) || !std::isfinite(hx[k])) throw std::invalid_argument("H must hold positive, finite counts in the rows of its nodes");
   }
 
   h.nptr.assign(h.N + 1, 0);
@@ -145,7 +148,7 @@ inline void check_factors(const Incidence &h, size_t nrs, size_t ndelta, size_t 
 
 inline void check_nodes(const int *idx, size_t n, size_t N){
   for(size_t k = 0; k < n; ++k){
-    if(idx[k] < 0 || (size_t) idx[k] >= N) throw std::invalid_argument("node index out of range");
+    if(idx[k] < 0 || (size_t) idx[k] >= N) throw std::invalid_argument("a node index is out of range (0-based, below the number of nodes)");
   }
 }
 
@@ -153,7 +156,7 @@ inline void check_nodes(const int *idx, size_t n, size_t N){
 // node, sample its sample (from 1); what: the error's prefix
 inline std::vector<std::vector<int>> cell_blocks(const int *cell, size_t ncell, const int *sample, size_t nsample, size_t N, const char *what){
   check_nodes(cell, ncell, N);
-  if(nsample != ncell) throw std::invalid_argument(std::string(what) + ": one sample per cell");
+  if(nsample != ncell) throw std::invalid_argument(std::string(what) + ": sample needs one id per cell");
   detail::check_samples(sample, nsample, what);
   std::vector<std::vector<int>> blocks = detail::sample_blocks(sample, nsample);
   for(std::vector<int> &m : blocks){
@@ -290,7 +293,7 @@ inline void dense_blocks(const double *F, size_t N, const std::vector<std::vecto
 
 // Memory mode: the fractional bits of Λ's keys
 inline void check_key_bits(int p){
-  if(p < 0 || p > f2::KEY_BITS_MAX) throw std::invalid_argument("memory mode: p must be in 0..48");
+  if(p < 0 || p > f2::KEY_BITS_MAX) throw std::invalid_argument("memory mode: p must be from 0 to 48 (the default is 44)");
 }
 
 // Memory mode, the layout of Λ's tiles: each block's byte offset (toff, doubles as R keeps them) and the bytes of all (the host
@@ -375,14 +378,17 @@ inline void influence_lambda(const Incidence &h, const std::vector<double> &ny, 
         if(lo > hi) lo = hi = 0;
         lo -= MARGIN;
         if((uint64_t) (hi + MARGIN - lo) >> 48){
-          throw std::invalid_argument("memory mode: the influence values of a sample span too wide a range for its 48-bit keys; use the "
-                                      "exact kernels (give more memory)");
+          throw std::invalid_argument("memory mode: the influence values of a sample span too wide a range; use the exact kernels (give "
+                                      "more memory)");
         }
       }
     }
     std::memcpy(&base[b], &lo, sizeof lo);
   }
-  if(wide.load()) throw std::runtime_error("memory mode: an entry of lambda left its block's 48-bit range");
+  if(wide.load()){
+    throw std::runtime_error("internal error: a memory-mode value left the range set for its sample; please report at "
+                             "https://github.com/pawelab/HyperCom/issues");
+  }
 }
 
 }  // namespace

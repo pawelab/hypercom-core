@@ -259,14 +259,14 @@ void test_checks(const Case &c){
   expect(message([&]{ score_blocks(x, c.blocks.data(), c.blocks.size(), 1, 1, s, rr, never); }) ==
            "grid scoring: sample ids must be whole numbers from 1 to the number of cells", "check: score sample ids");
   expect(message([&]{ score_blocks(c.args(c.lig, c.rec), c.blocks.data(), c.blocks.size() - 1, 1, 1, s, rr, never); }) ==
-           "grid scoring: the blocks must hold every within-sample entry", "check: score blocks");
+           "grid scoring: blocks do not match the samples; make them again for these cells", "check: score blocks");
   expect(message([&]{ score_blocks(c.args(c.lig, c.rec), c.blocks.data(), c.blocks.size(), 0, 1, s, rr, never); }) ==
            "grid scoring: passes must be at least 1", "check: passes");
   std::vector<int> l = {(int) c.A_cols}, r = {0};
   expect(message([&]{ score_blocks(c.args(l, r), c.blocks.data(), c.blocks.size(), 1, 1, s, rr, never); }) ==
-           "grid scoring: bad ligand or receptor index", "check: score gene index");
+           "grid scoring: a ligand or receptor index is out of range (lig: 0-based columns of A, rec: 0-based rows of B, both negative for the network grid)", "check: score gene index");
   expect(message([&]{ screen_blocks(c.args(l, r), c.blocks.data(), c.blocks.size(), 1, 0, nullptr, o4, never); }) ==
-           "grid screening: gene index out of range", "check: screen gene index");
+           "grid screening: a ligand or receptor index is out of range (lig: 0-based columns of A, rec: 0-based rows of B)", "check: screen gene index");
   expect(message([&]{ screen_blocks(x, c.blocks.data(), c.blocks.size(), 1, 0, nullptr, o4, never); }) == "grid screening: sample ids must be whole numbers from 1 to the number of cells",
          "check: screen sample ids");
   // sample ids above the number of cells (they would size the blocks' table)
@@ -281,22 +281,22 @@ void test_checks(const Case &c){
   const double one = 1;
   const std::vector<int> l0 = {0}, r0 = {0};
   expect(message([&]{ score_lambda(c.args(l0, r0), nullptr, 0, &one, 1, &one, 1, &one, 1, 49, 1, 1, s, rr, never); }) ==
-           "grid scoring: p must be in 0..48", "check: score p");
-  expect(message([&]{ screen_lambda(c.args(l0, r0), nullptr, 0, &one, 1, &one, 1, &one, 1, 49, 1, 0, nullptr, o4, never); }) == "grid screening: p must be in 0..48",
+           "grid scoring: p must be from 0 to 48 (the default is 44)", "check: score p");
+  expect(message([&]{ screen_lambda(c.args(l0, r0), nullptr, 0, &one, 1, &one, 1, &one, 1, 49, 1, 0, nullptr, o4, never); }) == "grid screening: p must be from 0 to 48 (the default is 44)",
          "check: screen p");
-  expect(message([&]{ check_key_bits(49); }) == "memory mode: p must be in 0..48", "check: influence p");
-  expect(message([&]{ check_key_bits(-1); }) == "memory mode: p must be in 0..48", "check: influence p negative");
+  expect(message([&]{ check_key_bits(49); }) == "memory mode: p must be from 0 to 48 (the default is 44)", "check: influence p");
+  expect(message([&]{ check_key_bits(-1); }) == "memory mode: p must be from 0 to 48 (the default is 44)", "check: influence p negative");
   if(c.lambda){
     std::vector<double> D = c.D;
     D[0] = 0;
     expect(message([&]{
              score_lambda(c.args(c.lig, c.rec), c.bytes.data(), c.bytes.size(), c.base.data(), c.base.size(), c.toff.data(), c.toff.size(),
                           D.data(), D.size(), c.p, 1, 1, s, rr, never);
-           }) == "grid scoring: D must be positive and finite", "check: lambda D");
+           }) == "grid scoring: D (each cell's row sum in the adjacency) must be positive and finite", "check: lambda D");
     expect(message([&]{
              screen_lambda(c.args(l, r), c.bytes.data(), c.bytes.size() - 8, c.base.data(), c.base.size(), c.toff.data(), c.toff.size(),
                            c.D.data(), c.D.size(), c.p, 1, 0, nullptr, o4, never);
-           }) == "grid screening: gene index out of range", "check: screen lambda order");
+           }) == "grid screening: a ligand or receptor index is out of range (lig: 0-based columns of A, rec: 0-based rows of B)", "check: screen lambda order");
   }
 }
 

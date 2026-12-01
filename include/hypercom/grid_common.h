@@ -31,6 +31,9 @@ const size_t IDS_MAX = 65533;           // at most this many buckets, so the ids
 const size_t SAMPLE_STEP = 61;          // bucket bounds from every 61st entry of a block (or a sparser step for big grids)
 const uint64_t SIGN = (uint64_t) 1 << 63;  // memory mode: flips a key's int64 to an order-preserving uint64
 
+// The errors' advice when memory mode cannot take the data (the host may append its own memory argument)
+const char *const EXACT_ADVICE = "use the exact kernels (give more memory)";
+
 // The SSE control word (rounding, denormals) of the calling thread, given to the workers so that Q's divisions round as on it
 inline unsigned get_mxcsr(){
 #ifdef HYPERCOM_X86
@@ -118,24 +121,27 @@ inline void check_samples(const int *sample, size_t n, const char *what){
 inline void check_lambda(size_t nbytes, size_t nbase, const double *toff, size_t ntoff, const double *D, size_t nD, const double *A,
                          size_t nA, const double *B, size_t nB, const std::vector<size_t> &sizes, size_t n, int p, const char *what){
   const std::string w(what);
-  if(p < 0 || p > f2::KEY_BITS_MAX) throw std::invalid_argument(w + ": p must be in 0..48");
-  if(nD != n) throw std::invalid_argument(w + ": one D per cell");
+  if(p < 0 || p > f2::KEY_BITS_MAX) throw std::invalid_argument(w + ": p must be from 0 to 48 (the default is 44)");
+  if(nD != n) throw std::invalid_argument(w + ": D needs one value per cell");
   for(size_t k = 0; k < n; ++k){
-    if(!(D[k] > 0) || !std::isfinite(D[k])) throw std::invalid_argument(w + ": D must be positive and finite");
+    if(!(D[k] > 0) || !std::isfinite(D[k])) throw std::invalid_argument(w + ": D (each cell's row sum in the adjacency) must be positive and finite");
   }
   for(size_t k = 0; k < nA; ++k){
-    if(!(A[k] > 0) || !std::isfinite(A[k])) throw std::invalid_argument(w + ": A must be positive and finite in memory mode");
+    if(!(A[k] > 0) || !std::isfinite(A[k])) throw std::invalid_argument(w + ": memory mode needs every value of A to be positive and finite; " + EXACT_ADVICE);
   }
   for(size_t k = 0; k < nB; ++k){
-    if(!(B[k] > 0) || !std::isfinite(B[k])) throw std::invalid_argument(w + ": B must be positive and finite in memory mode");
+    if(!(B[k] > 0) || !std::isfinite(B[k])) throw std::invalid_argument(w + ": memory mode needs every value of B to be positive and finite; " + EXACT_ADVICE);
   }
   const size_t nblocks = sizes.size();
-  if(nbase != nblocks || ntoff != nblocks) throw std::invalid_argument(w + ": lambda does not match the samples");
+  if(nbase != nblocks || ntoff != nblocks){
+    throw std::invalid_argument(w + ": the memory-mode data (lambda) were made for other samples; make them again for these cells");
+  }
   for(size_t blk = 0; blk < nblocks; ++blk){
     const double T = std::ceil((double) sizes[blk] / f2::TILE);
     if(!(toff[blk] >= 0) || toff[blk] != std::floor(toff[blk]) ||
        toff[blk] + (double) f2::TILE_BYTES * (T * (T + 1) / 2) + f2::SLACK > (double) nbytes){
-      throw std::invalid_argument(w + ": lambda's tiles do not fit its bytes");
+      throw std::invalid_argument(w + ": the memory-mode data (lambda) are shorter than these samples need; make them again for these "
+                                      "cells");
     }
   }
 }

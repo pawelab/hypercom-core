@@ -184,11 +184,12 @@ void group_cells(Cells &c, const int *sample, size_t n){
     c.max_block = std::max(c.max_block, size);
   }
   if(c.cap >= GRID_MAX){
-    throw std::invalid_argument("grid scoring: too many cells per sample (the sum of squared sample sizes must stay below 2^52)");
+    throw std::invalid_argument("grid scoring: too many cells (the sum of squared sample sizes must stay below 2^52); split the cells "
+                                "into more samples");
   }
   if((double) c.max_block * (double) c.cap >= RANK_SUM_MAX){
-    throw std::invalid_argument("grid scoring: a sample too big for 64-bit rank sums (its cells times the sum of squared sample sizes must stay below "
-               "9.2e18)");
+    throw std::invalid_argument("grid scoring: a sample is too big (its cells times the sum of squared sample sizes must stay below 9.2e18); "
+                                "split it into smaller samples");
   }
 }
 
@@ -210,7 +211,8 @@ void run_grids(const Cells &c, const int *lp, const int *rp, size_t G, int threa
       for(size_t me = 0; me < teams[k]->size; ++me) member.emplace_back(teams[k].get(), me);
     }
   } catch(std::bad_alloc &){
-    throw hc::OutOfMemory("grid scoring: not enough memory for the grid buffers (" + std::to_string(nteams * bytes >> 20) + " MB)");
+    throw hc::OutOfMemory("grid scoring: not enough memory for the grid buffers (" + std::to_string(nteams * bytes >> 20) +
+                          " MB); use fewer threads or close other programs");
   }
 
   const unsigned mxcsr = get_mxcsr();
@@ -236,7 +238,7 @@ class GridScore {
   GridScore(const GridArgs &x, const double *blocks, size_t nblocks, int passes) : lig(x.lig), rec(x.rec), G(x.G), npasses((size_t) passes) {
     check_args(x, passes);
     block_cells(x);
-    if(nblocks != c.cap) throw std::invalid_argument("grid scoring: the blocks must hold every within-sample entry");
+    if(nblocks != c.cap) throw std::invalid_argument("grid scoring: blocks do not match the samples; make them again for these cells");
     c.Fb = blocks;
   }
 
@@ -285,12 +287,13 @@ class GridScore {
   // sample ids positive
   static void check_args(const GridArgs &x, int passes){
     if(x.A_rows != x.n || x.B_cols != x.n) throw std::invalid_argument("grid scoring: A needs one row and B one column per cell");
-    if(x.G_rec != x.G) throw std::invalid_argument("grid scoring: one receptor per ligand");
+    if(x.G_rec != x.G) throw std::invalid_argument("grid scoring: lig and rec must have the same length (one receptor per ligand)");
     if(passes < 1) throw std::invalid_argument("grid scoring: passes must be at least 1");
     detail::check_samples(x.sample, x.n, "grid scoring");
     for(size_t g = 0; g < x.G; ++g){
       if((int64_t) x.lig[g] >= (int64_t) x.A_cols || (int64_t) x.rec[g] >= (int64_t) x.B_rows || (x.lig[g] < 0) != (x.rec[g] < 0)){
-        throw std::invalid_argument("grid scoring: bad ligand or receptor index");
+        throw std::invalid_argument("grid scoring: a ligand or receptor index is out of range (lig: 0-based columns of A, rec: 0-based rows "
+                                    "of B, both negative for the network grid)");
       }
     }
   }

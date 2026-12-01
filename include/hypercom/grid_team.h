@@ -40,8 +40,9 @@ const size_t LOCAL_FROM = HYPERCOM_LOCAL_FROM;
 const size_t BUCKET_MAX = HYPERCOM_BUCKET_MAX;
 const size_t CHUNK_MAX = HYPERCOM_CHUNK_MAX;
 const size_t GRID_MAX = (size_t) 1 << 52;  // entries of a grid: R's longest vector; ranks and their count exact as doubles
-const char *const BUCKET_ERROR = "more than 2^32 - 1 entries fall in one value bucket (a sample far bigger than memory allows, or "
-                                 "very many equal values)";
+// A value bucket holds more than BUCKET_MAX entries (2^32 - 1: a sample far bigger than memory allows, or very many equal values)
+const char *const BUCKET_ERROR = "too many entries of one grid have nearly the same value to rank them; split the cells into smaller "
+                                 "samples";
 static_assert(LOCAL_FROM <= UINT32_MAX && BUCKET_MAX <= UINT32_MAX && CHUNK_MAX <= UINT32_MAX && CHUNK_MAX >= 4,
               "ranks and bucket counts are uint32");
 

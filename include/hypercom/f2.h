@@ -20,7 +20,7 @@ namespace f2 {
 __extension__ typedef __int128 i128;
 __extension__ typedef unsigned __int128 u128;
 #elif !defined(HYPERCOM_MSVC) && !defined(HYPERCOM_PORTABLE128)
-#error "HyperCom needs a 64-bit build (a compiler with __int128): install the 64-bit build of R 4.2 or later"
+#error "HyperCom needs a 64-bit build: GCC or clang with __int128, or MSVC (R: the 64-bit build of R 4.2 or later)"
 #endif
 
 // Fractional bits of the keys at which the hosts make Λ: ln F to 2^-44, while a block's span still fits 48 bits
