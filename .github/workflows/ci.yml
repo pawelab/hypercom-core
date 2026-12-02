@@ -45,7 +45,7 @@ jobs:
 
   macos:
     name: macOS Apple clang
-    runs-on: macos-latest
+    runs-on: macos-15  # macos-latest jobs waited 15 min for a runner and were cancelled (12-02, twice)
     steps:
       - uses: actions/checkout@v4
       - name: Build
