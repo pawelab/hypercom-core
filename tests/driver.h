@@ -42,6 +42,13 @@ void check_key_bits(int p);
 void fill_check(const InfluenceArgs &x, const std::vector<int> &rows, const std::vector<int> &cols, int threads, std::vector<double> &out,
                 hc::InterruptFn check);
 
+// hc::spd_inverse (chol.h) on C in place, panel width `panel` (0: the default); whether C is positive definite, its failing column, rcond
+bool spd_inverse_check(std::vector<double> &C, size_t E, int threads, size_t panel, size_t &column, double &rcond, hc::InterruptFn check);
+
+// woodbury's C (lower triangle, E x E) from the factors' hyperedges and delta, and Z = C^-1 Y' D (E x N) from the whole C^-1
+void woodbury_c_check(const InfluenceArgs &x, int threads, std::vector<double> &C);
+void woodbury_z_check(const InfluenceArgs &x, const std::vector<double> &Cinv, int threads, std::vector<double> &Z);
+
 // Delta from the row sums, the within-sample blocks and Λ's tiles (bytes, base, toff) from the factors, as R makes them
 void influence_check(const InfluenceArgs &x, int threads, std::vector<double> &delta, std::vector<double> &blocks, std::vector<char> &bytes,
                      std::vector<double> &base, std::vector<double> &toff, hc::InterruptFn check);

@@ -31,6 +31,7 @@ You do not need this repository to use HyperCom: the R and Python packages carry
 | `include/hypercom/screen.h` | bounds of the scores for the p-values (`hc::GridScreen`) |
 | `include/hypercom/screen_ids.h` | screening buffers a host keeps across calls (`hc::ScreenIds`) |
 | `include/hypercom/influence.h` | the influence matrix from its woodbury factors (no LAPACK), its within-sample blocks, memory mode's tiles |
+| `include/hypercom/chol.h` | the inverse of woodbury's hyperedge matrix (Cholesky, no LAPACK): the same bits on every computer and thread count |
 | `include/hypercom/f2.h` | memory mode's log-domain integer keys |
 | `include/hypercom/keys.h` | key, division and log arithmetic shared by the CPU and the GPU kernels |
 | `include/hypercom/threads.h` | worker threads, interrupts, errors |

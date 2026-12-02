@@ -475,6 +475,122 @@ void test_interrupt_influence(const std::vector<int> &threads){
   }
 }
 
+// FNV-1a of a vector's bytes
+uint64_t fnv1a(const std::vector<double> &x){
+  uint64_t h = 1469598103934665603ULL;
+  const unsigned char *p = reinterpret_cast<const unsigned char *>(x.data());
+  for(size_t k = 0; k < x.size() * sizeof(double); ++k) h = (h ^ p[k]) * 1099511628211ULL;
+  return h;
+}
+
+// A made-up E x E symmetric positive definite matrix, lower triangle: diagonal E, below it multiples of 1/64 from 0 to 7/64 (exact)
+std::vector<double> made_up_spd(size_t E, uint64_t seed){
+  std::mt19937_64 rng(seed);
+  std::vector<double> C(E * E, 0.0);
+  for(size_t j = 0; j < E; ++j){
+    C[j + j * E] = (double) E;
+    for(size_t i = j + 1; i < E; ++i) C[i + j * E] = (double) (rng() >> 61) / 64;
+  }
+  return C;
+}
+
+// hc::spd_inverse on a made-up matrix: the same bits at every thread count and panel width and as fixed below (every compiler, any
+// x86-64 or arm64 build that does not fuse multiply-adds), C C^-1 = I; tiny sizes; the stops (not positive definite, singular, interrupt)
+void test_chol(const std::vector<int> &threads){
+  const size_t E = 203;
+  const std::vector<double> C0 = made_up_spd(E, 11);
+  std::vector<double> first;
+  size_t column;
+  double rcond;
+  for(int t : threads){
+    for(size_t panel : {0, 4, 32, 256}){
+      std::vector<double> C = C0;
+      const bool pd = spd_inverse_check(C, E, t, panel, column, rcond, never);
+      const std::string w = "chol made-up threads " + std::to_string(t) + " panel " + std::to_string(panel);
+      expect(pd && rcond > 0.5 && rcond < 1, w + ": positive definite, rcond " + std::to_string(rcond));
+      if(first.empty()) first = C;
+      else compare(C, first, w + " vs first");
+    }
+  }
+  char hash[32];
+  std::snprintf(hash, sizeof hash, "%016llx", (unsigned long long) fnv1a(first));
+  expect(std::string(hash) == "82959a30e0d20717", std::string("chol made-up bits: hash ") + hash);
+  double res = 0;
+  bool symmetric = true;
+  for(size_t j = 0; j < E; ++j){
+    for(size_t i = 0; i < E; ++i){
+      double s = 0;
+      for(size_t k = 0; k < E; ++k) s += (i >= k ? C0[i + k * E] : C0[k + i * E]) * first[k + j * E];
+      res = std::max(res, std::fabs(s - (i == j ? 1.0 : 0.0)));
+      symmetric = symmetric && first[i + j * E] == first[j + i * E];
+    }
+  }
+  expect(symmetric, "chol made-up C^-1 symmetric");
+  expect(res < 1e-14, "chol made-up C C^-1 = I: max error " + std::to_string(res));
+
+  std::vector<double> c0;
+  expect(spd_inverse_check(c0, 0, 2, 0, column, rcond, never) && rcond == 1, "chol E = 0");
+  std::vector<double> c1 = {4.0};
+  expect(spd_inverse_check(c1, 1, 2, 0, column, rcond, never) && c1[0] == 0.25 && rcond == 1, "chol E = 1");
+  std::vector<double> c2 = {4.0, 2.0, 0.0, 2.0};    // [[4, 2], [2, 2]]^-1 = [[0.5, -0.5], [-0.5, 1]]
+  expect(spd_inverse_check(c2, 2, 2, 0, column, rcond, never) && c2 == std::vector<double>({0.5, -0.5, -0.5, 1.0}) && rcond == 1.0 / 9,
+         "chol E = 2");
+  for(size_t e : {3, 5, 7}){
+    std::vector<double> c = made_up_spd(e, e), d = c;
+    expect(spd_inverse_check(c, e, 1, 0, column, rcond, never), "chol E = " + std::to_string(e));
+    spd_inverse_check(d, e, 4, 4, column, rcond, never);
+    compare(d, c, "chol E = " + std::to_string(e) + " threads 4 panel 4");
+  }
+
+  std::vector<double> npd = {1.0, 2.0, 0.0, 1.0};   // [[1, 2], [2, 1]]: pivot 2 is -3
+  expect(!spd_inverse_check(npd, 2, 1, 0, column, rcond, never) && column == 2, "chol not positive definite: column 2");
+  std::vector<double> nan = {std::nan(""), 0.0, 0.0, 1.0};
+  expect(!spd_inverse_check(nan, 2, 1, 0, column, rcond, never) && column == 1, "chol NaN: column 1");
+  const double a = 1 - 1e-16;                      // [[1, a], [a, 1]]: pivot 2 is 2^-52, condition number ~1e16
+  std::vector<double> sing = {1.0, a, 0.0, 1.0};
+  expect(spd_inverse_check(sing, 2, 1, 0, column, rcond, never) && rcond < 2.220446049250313e-16,
+         "chol numerically singular: rcond " + std::to_string(rcond));
+
+  int most = 1;
+  for(int t : threads) most = std::max(most, t);
+  for(int t : {1, most}){
+    expect(interrupted([&](size_t reps){
+             const size_t e = 1000 * reps;
+             std::vector<double> c = made_up_spd(e, 3);
+             spd_inverse_check(c, e, t, 0, column, rcond, always);
+           }, 4), "chol interrupt threads " + std::to_string(t));
+  }
+}
+
+// woodbury's C^-1 from the case's factors by hc::spd_inverse: Z = C^-1 Y' D within 1e-12 of R's (R's LAPACK, normwise), the same at
+// every thread count
+void test_chol_factors(const Case &c, const std::vector<int> &threads){
+  const InfluenceArgs x = {c.hp.data(), c.hi.data(), c.hx.data(), c.hp.size(), c.hi.size(), (size_t) c.meta.at("nodes"),
+                           (size_t) c.meta.at("edges"), c.rs.data(), c.delta.data(), c.Z.data(), c.r, c.cell.data(), c.sample.data(),
+                           c.cell.size(), c.p};
+  std::vector<double> C0, first;
+  woodbury_c_check(x, 1, C0);
+  for(int t : threads){
+    std::vector<double> C = C0, Z;
+    size_t column;
+    double rcond;
+    const std::string w = c.name + " chol threads " + std::to_string(t);
+    expect(spd_inverse_check(C, x.E, t, 0, column, rcond, never) && rcond > 1e-3, w + ": positive definite");
+    if(first.empty()){
+      first = C;
+      woodbury_z_check(x, C, t, Z);
+      double diff = 0, scale = 0;
+      for(size_t k = 0; k < Z.size(); ++k){
+        diff = std::max(diff, std::fabs(Z[k] - c.Z[k]));
+        scale = std::max(scale, std::fabs(c.Z[k]));
+      }
+      expect(Z.size() == c.Z.size() && diff <= 1e-12 * scale, w + ": Z vs R's, max difference " + std::to_string(diff / scale));
+    } else {
+      compare(C, first, w + " vs first");
+    }
+  }
+}
+
 // fixlog52 with 64-bit halves (MSVC's arithmetic) against __int128 on every exponent and random mantissas
 void test_fixlog(){
 #ifdef HYPERCOM_INT128
@@ -559,6 +675,7 @@ int main(int argc, char **argv){
   test_fixlog_bits();
   test_limits();
   test_interrupt_influence(threads);
+  test_chol(threads);
   for(const char *name : {"synth", "small", "bundled", "big"}){
     Case c;
     if(!load(argv[1], name, c)){
@@ -568,7 +685,10 @@ int main(int argc, char **argv){
     test_score(c, threads);
     test_screen(c, threads);
     test_checks(c);
-    if(c.factors) test_influence(c, threads);
+    if(c.factors){
+      test_influence(c, threads);
+      test_chol_factors(c, threads);
+    }
     test_interrupt(c, threads);
     std::printf("%s: done (%d checks so far, %d failed)\n", name, checks, failures);
   }
