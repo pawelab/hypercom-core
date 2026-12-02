@@ -9,8 +9,9 @@ so R and Python give the same scores bit for bit on the same computer.
 - Header-only C++17, no dependencies (no R, Python, BLAS or LAPACK headers); threads from the standard library.
 - Builds with GCC, clang, Apple clang, MSVC and clang-cl on Linux, macOS and Windows, 64-bit only: x86-64 and arm64 with GCC and
   clang; x86-64 only with MSVC (it uses SSE intrinsics and `_umul128`).
-- Results do not depend on the number of threads, the compiler or the operating system. One exception: GCC on arm64 fuses
-  multiply-adds in the influence matrix unless built with `-ffp-contract=off`, so its last bits can differ there (see `influence.h`).
+- Results do not depend on the number of threads, the compiler, the CPU or the operating system. One exception: GCC fuses
+  multiply-adds in the influence matrix wherever its target has FMA (arm64; x86-64 with an FMA `-march`) unless built with
+  `-ffp-contract=off`, so its last bits can differ there (see `influence.h`). The CMake target `hypercom::core` passes the flag.
 
 You do not need this repository to use HyperCom: the R and Python packages carry a copy of the headers.
 
