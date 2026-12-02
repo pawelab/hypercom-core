@@ -410,6 +410,7 @@ void test_interrupt(const Case &c, const std::vector<int> &threads){
     l.push_back(c.lig[g]);
     r.push_back(c.rec[g]);
   }
+  if(l.empty()) return;                 // network grids only: nothing to repeat
   const size_t max_reps = std::max<size_t>(1, ((size_t) 1 << 21) / (c.n * l.size()));  // outputs of at most 2^21 doubles each
   int most = 1;
   for(int t : threads) most = std::max(most, t);

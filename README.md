@@ -8,7 +8,8 @@ same computer.
 
 - Header-only C++17, no dependencies (no R, Python, BLAS or LAPACK headers); threads from the standard library.
 - Builds with GCC, clang, Apple clang, MSVC and clang-cl on Linux, macOS and Windows, 64-bit.
-- Results do not depend on the number of threads, the compiler or the operating system.
+- Results do not depend on the number of threads, the compiler or the operating system. One exception: GCC on arm64 fuses
+  multiply-adds in the influence matrix unless built with `-ffp-contract=off`, so its last bits can differ there (see `influence.h`).
 
 You do not need this repository to use HyperCom: the R and Python packages carry a copy of the headers.
 
