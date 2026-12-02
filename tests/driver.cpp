@@ -503,7 +503,7 @@ void test_chol(const std::vector<int> &threads){
   size_t column;
   double rcond;
   for(int t : threads){
-    for(size_t panel : {0, 4, 32, 256}){
+    for(size_t panel : {size_t(0), size_t(4), size_t(32), size_t(256)}){
       std::vector<double> C = C0;
       const bool pd = spd_inverse_check(C, E, t, panel, column, rcond, never);
       const std::string w = "chol made-up threads " + std::to_string(t) + " panel " + std::to_string(panel);
@@ -535,7 +535,7 @@ void test_chol(const std::vector<int> &threads){
   std::vector<double> c2 = {4.0, 2.0, 0.0, 2.0};    // [[4, 2], [2, 2]]^-1 = [[0.5, -0.5], [-0.5, 1]]
   expect(spd_inverse_check(c2, 2, 2, 0, column, rcond, never) && c2 == std::vector<double>({0.5, -0.5, -0.5, 1.0}) && rcond == 1.0 / 9,
          "chol E = 2");
-  for(size_t e : {3, 5, 7}){
+  for(size_t e : {size_t(3), size_t(5), size_t(7)}){
     std::vector<double> c = made_up_spd(e, e), d = c;
     expect(spd_inverse_check(c, e, 1, 0, column, rcond, never), "chol E = " + std::to_string(e));
     spd_inverse_check(d, e, 4, 4, column, rcond, never);
