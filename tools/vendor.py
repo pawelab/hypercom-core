@@ -1,14 +1,17 @@
 """Copy the core's headers into a package and record where they came from
 
-    python tools/vendor.py <dest_dir>            copy include/hypercom/*.h to dest_dir, write dest_dir/CORE_REF
-    python tools/vendor.py --gpu <dest_dir>      copy the GPU kernels (gpu/*.cuh) and keys.h to dest_dir/hypercom/, write
-                                                 dest_dir/CORE_REF (Python only: the port's package data, compiled by NVRTC)
+    python tools/vendor.py <dest_dir>            delete dest_dir/*.h, copy include/hypercom/*.h there, write CORE_REF
+    python tools/vendor.py --gpu <dest_dir>      delete dest_dir/hypercom/*.h and gpu/*.cuh there, copy the GPU kernels (gpu/*.cuh)
+                                                 and keys.h to dest_dir/hypercom/, write dest_dir/CORE_REF (Python only: the
+                                                 port's package data, compiled by NVRTC)
     python tools/vendor.py --check [--gpu] <dest_dir>    exit 1 unless dest_dir's files match its CORE_REF; warn when CORE_REF is
                                                          not the core's HEAD (and name the headers that differ from it)
 
-R: dest_dir = HyperCom/src/core; Python: HyperCom-py/csrc/core, and --gpu HyperCom-py/src/hypercom/cuda. CORE_REF holds the core commit (with "+dirty" when the core has
-uncommitted changes, "none" before its first commit) and the MD5 of each header (R checks them with tools::md5sum; a guard against
-edits in the copy, not a security check). A changed header in a package is changed in the core first, then vendored again.
+R: dest_dir = HyperCom/src/core; Python: HyperCom-py/csrc/core, and --gpu HyperCom-py/src/hypercom/cuda. The headers land flat in
+dest_dir (they include each other by file name); the GPU files keep hypercom/ (they include "hypercom/..."). CORE_REF holds the core
+commit (with "+dirty" when the core has uncommitted changes, "none" before its first commit or without git) and the MD5 of each
+header (R checks them with tools::md5sum; a guard against edits in the copy, not a security check). A changed header in a package is
+changed in the core first, then vendored again.
 """
 import argparse
 import hashlib
@@ -29,6 +32,9 @@ def core_commit():
     try:
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     except subprocess.CalledProcessError:
+        return "none"
+    except FileNotFoundError:
+        print("warning: git not found, so the core's commit is recorded as none (install git or put it on PATH)", file=sys.stderr)
         return "none"
     dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "--", "include"], check=False, cwd=ROOT, capture_output=True,
                            text=True).stdout.strip()
