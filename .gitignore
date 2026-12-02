@@ -1,4 +1,4 @@
-build/
+/build*/
 tests/fixtures/bundled/
 tests/fixtures/big/
 __pycache__/
