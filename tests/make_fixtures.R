@@ -3,8 +3,8 @@
 # not depend on threads, teams or passes, so one R run per case checks every driver build (test knobs too).
 #
 #   Rscript tests/make_fixtures.R <out_dir> <threads> [cases]
-#   cases: comma-separated of synth, small, bundled, big (default all)
-# Needs HyperCom 0.3.2 (the release; the cases in git were made with it). Each case is a directory of raw little-endian arrays (.f64
+#   cases: comma-separated of synth, small, bundled, big (default synth,bundled,big; small only when named)
+# Needs HyperCom 0.3.2 exactly (the cases in git were made with it). Each case is a directory of raw little-endian arrays (.f64
 # doubles, .i32 ints, .u8 bytes) and meta.txt (one "name value" per line).
 #   synth   277 cells in samples 1, 3, 4 (2 empty), dense random blocks with ties, zeros and NaN; exact scoring and screening (in git)
 #   small   250 cells of alexanian2021 in two samples through HyperCom with 16 interactions (woodbury), the first 8 pairs + the

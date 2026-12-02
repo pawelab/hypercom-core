@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 # Build the test driver in one variant and run it on the fixtures (CMakeLists.txt is the portable build; these are the variants with
 # R's Windows flags, MSVC through vcvars, and the sanitizers).
-#   bash tests/build.sh <variant> [threads]     from the repo root; threads default 1,2,4
+#   bash tests/build.sh <variant> [threads]     from the repo root (Windows: in Git Bash); threads default 1,2,4
 # Variants:
 #   gcc          R's Windows flags (Rtools g++, gnu++17 -O2 -mfpmath=sse -msse2 -mstackrealign)
 #   knobs        gcc + test knobs, so small grids take the paths of huge ones (cache budget 256 KB, 64-bit local ranks, chunks of
 #                2^14, value ranges of at most 2^17 entries, grids of at most 2^32 entries, 64-bit screening counts)
 #   halves       gcc with fixlog52 on 64-bit halves (MSVC's arithmetic) instead of __int128
-#   msvc         cl /O2, as Python wheels on Windows build
+#   msvc         MSVC, cl /O2 (the Python wheels for Windows are built with clang-cl instead)
 #   cmake-msvc   the CMake build with MSVC (Ninja), then ctest
 #   linux        g++ on Linux / WSL, -O2
 #   asan         Linux, clang or g++ (CXX), -O1 ASan + UBSan, the knobs too
 #   tsan         Linux, CXX, -O1 TSan
-# Environment: RTOOLS (default /c/rtools44), VCVARS (default Visual Studio 18 Community's vcvars64.bat), CXX (linux, asan, tsan).
+# Environment: RTOOLS (default /c/rtools44), VCVARS (msvc, cmake-msvc; default Visual Studio 2026 Community's vcvars64.bat), CXX
+# (linux, asan, tsan).
 # Output: build/<variant>/driver[.exe]; exit status of the driver.
 set -euo pipefail
 if [ $# -lt 1 ]; then
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 fi
 variant=$1
