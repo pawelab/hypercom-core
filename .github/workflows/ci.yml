@@ -3,6 +3,7 @@ name: tests
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -24,7 +25,11 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
           cmake --build build --parallel
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build -V
+      - name: Compile the README's code sketch
+        run: |
+          awk '/^```cpp$/ {f = 1; next} /^```$/ {f = 0} f' README.md > sketch.cpp
+          ${{ matrix.cxx }} -std=c++17 -Wall -Wextra -pedantic -Werror -Iinclude -c sketch.cpp -o sketch.o
 
   sanitizers:
     name: Linux clang++ ASan + UBSan, test knobs
@@ -36,7 +41,7 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ -DHYPERCOM_KNOBS=ON -DHYPERCOM_SANITIZE=ON
           cmake --build build --parallel
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build -V
 
   macos:
     name: macOS Apple clang
@@ -48,7 +53,7 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build -V
 
   windows:
     name: Windows ${{ matrix.name }}
@@ -68,4 +73,25 @@ jobs:
           cmake -S . -B build ${{ matrix.toolset }}
           cmake --build build --config Release --parallel
       - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --test-dir build -C Release -V
+
+  mingw:
+    # R's compiler on Windows: MinGW-w64 g++ with R's flags (tests/build.sh), also the test knobs and MSVC's 128-bit arithmetic
+    name: Windows MinGW-w64 g++
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc
+      - name: R's flags
+        run: bash tests/build.sh gcc
+      - name: Test knobs
+        run: bash tests/build.sh knobs
+      - name: 128-bit arithmetic on 64-bit halves
+        run: bash tests/build.sh halves
